@@ -478,9 +478,19 @@ function metricNoun() {
   return "unsold flats";
 }
 
+function cssColor(name, fallback) {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+}
+function hexToRgb(hex) {
+  const h = hex.replace("#", "");
+  const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h;
+  const n = parseInt(full, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
 function shade(t) {
-  const from = [243, 226, 196];
-  const to = [143, 45, 22];
+  const from = hexToRgb(cssColor("--pine", "#4ade80"));
+  const to = hexToRgb(cssColor("--rust", "#ef4444"));
   const rgb = from.map((v, i) => Math.round(v + (to[i] - v) * t));
   return `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
 }
@@ -563,9 +573,9 @@ function updateMap(rows) {
     const selected = highlightedArea() === g.name;
     const marker = L.circleMarker([g.lat, g.lng], {
       radius: 12 + 18 * t,
-      color: selected ? "#1c1914" : "#5e584e",
+      color: selected ? cssColor("--ink", "#e6edf3") : cssColor("--muted", "#7d8590"),
       weight: selected ? 3 : 1,
-      fillColor: g.value ? shade(t) : "#1d5c45",
+      fillColor: g.value ? shade(t) : cssColor("--pine", "#4ade80"),
       fillOpacity: selected ? 0.92 : 0.28,
       opacity: selected ? 1 : 0.45,
     });
@@ -731,3 +741,4 @@ async function refreshInventory() {
 
 render();
 setInterval(refreshInventory, 5000);
+document.addEventListener("parramato-theme", () => render());

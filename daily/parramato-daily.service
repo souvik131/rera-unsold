@@ -1,0 +1,9 @@
+[Unit]
+Description=Parramato daily inventory update
+
+[Service]
+Type=oneshot
+WorkingDirectory=/var/www/rera-unsold
+ExecStart=/usr/bin/flock -n /var/lock/parramato-daily.lock /usr/bin/python3 /var/www/rera-unsold/daily.py
+TimeoutStartSec=3h
+Nice=10

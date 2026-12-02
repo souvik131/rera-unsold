@@ -12,7 +12,6 @@ import re
 from datetime import date
 from pathlib import Path
 
-import matplotlib.pyplot as plt
 import numpy as np
 from scipy import stats
 
@@ -117,6 +116,7 @@ def main():
     print(f"sold share median {np.median(y):.1f}")
     print("skipped", skipped)
 
+    import matplotlib.pyplot as plt
     fig, ax = plt.subplots(figsize=(8.2, 5.4), dpi=140)
     ax.scatter(x, y, s=28, c="#8f2d16", alpha=0.75, linewidths=0, zorder=3)
     grid = np.linspace(x.min(), x.max(), 100)

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Parramato</title>
+  <link rel="icon" href="/favicon.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=26">
+  <script>
+    (function () {
+      var media = matchMedia("(prefers-color-scheme: dark)");
+      function apply() {
+        var c = localStorage.getItem("parramato-theme") || "system";
+        var dark = c === "dark" || (c === "system" && media.matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+      }
+      apply();
+      media.addEventListener("change", apply);
+    })();
+  </script>
+</head>
+<body class="gate">
+  <main class="gate-panel">
+    <div class="brand gate-brand"><img src="/logo.png" alt=""><span class="brand-text"><span class="brand-name">Parramato</span><span class="brand-line">real estate</span></span></div>
+    <a class="go" id="go" href="/oauth2/start?rd=https://parramato.com/">Sign in with Google</a>
+  </main>
+  <script>
+    (function () {
+      var rd = new URLSearchParams(location.search).get("rd");
+      if (!rd) return;
+      try {
+        var url = new URL(rd);
+        if (url.origin !== "https://parramato.com") return;
+        document.getElementById("go").href = "/oauth2/start?rd=" + encodeURIComponent(url.href);
+      } catch (err) {}
+    })();
+  </script>
+</body>
+</html>

@@ -24,8 +24,8 @@ LIST_URL = "https://rera.assam.gov.in/admincontrol/registered_projects/1"
 CTX = ssl.create_default_context()
 
 
-def fetch(url, dest=None, timeout=45):
-    if dest and dest.exists() and dest.stat().st_size > 500:
+def fetch(url, dest=None, timeout=45, force=False):
+    if dest and not force and dest.exists() and dest.stat().st_size > 500:
         return dest.read_text(errors="ignore")
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     last = None
@@ -34,6 +34,8 @@ def fetch(url, dest=None, timeout=45):
             with urllib.request.urlopen(req, timeout=timeout, context=CTX) as r:
                 data = r.read()
             text = data.decode("utf-8", "ignore")
+            if dest and len(text) < 500 and dest.exists() and dest.stat().st_size > 500:
+                raise RuntimeError("short response")
             if dest:
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_text(text)
@@ -233,7 +235,7 @@ def slug(url):
     return re.sub(r"[^A-Za-z0-9._-]", "_", url.rstrip("/").split("/")[-1])[:80]
 
 
-def one(project):
+def one(project, force=False):
     rec = dict(project)
     rec.update({
         "source": "", "as_of": "", "total_apartments": None, "sold_apartments": None,
@@ -243,7 +245,7 @@ def one(project):
     })
     try:
         if project["quarterly"]:
-            html = fetch(project["quarterly"], CACHE / "q" / f"{slug(project['quarterly'])}.html")
+            html = fetch(project["quarterly"], CACHE / "q" / f"{slug(project['quarterly'])}.html", force=force)
             parsed = parse_quarterly(html)
             flats = rollup(parsed["quarters"], "total", "sold_reg", "sales")
             plots = rollup(parsed["quarters"], "plots", "plots_reg", "plot_sales")
@@ -272,7 +274,7 @@ def one(project):
             if not rec["source"] or (rec["total_apartments"] is None and rec["total_plots"] is None):
                 rec["source"] = "quarterly progress, no unit count"
         elif project["preview"]:
-            html = fetch(project["preview"], CACHE / "form" / f"{slug(project['preview'])}.html")
+            html = fetch(project["preview"], CACHE / "form" / f"{slug(project['preview'])}.html", force=force)
             form = parse_form(html)
             n = sum(a["n"] for a in form["apartments"])
             rec["source"] = "form A at registration, sales not filed"

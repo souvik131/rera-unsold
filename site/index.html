@@ -4,10 +4,51 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Guwahati unsold inventory · Assam RERA</title>
+  <link rel="icon" href="/favicon.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=20">
+  <link rel="stylesheet" href="styles.css?v=26">
+  <script>
+    (function () {
+      var c = localStorage.getItem("parramato-theme") || "system";
+      var dark = c === "dark" || (c === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+    })();
+    (function () {
+      var key = "parramato-day";
+      function day(d) {
+        return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+      }
+      var today = day(new Date());
+      var saved = localStorage.getItem(key);
+      function out() {
+        localStorage.removeItem(key);
+        location.replace("/oauth2/sign_out?rd=" + encodeURIComponent("https://parramato.com/signin.html"));
+      }
+      if (saved && saved !== today) { out(); return; }
+      localStorage.setItem(key, today);
+      var IST = 5.5 * 60 * 60 * 1000;
+      var clock = new Date(Date.now() + IST);
+      var next = Date.UTC(clock.getUTCFullYear(), clock.getUTCMonth(), clock.getUTCDate() + 1) - IST;
+      setTimeout(out, Math.max(1000, next - Date.now()));
+    })();
+  </script>
 </head>
 <body>
+  <div class="top">
+    <a class="brand" href="/"><img src="/logo.png" alt=""><span class="brand-text"><span class="brand-name">Parramato</span><span class="brand-line">real estate</span></span></a>
+    <div class="top-actions">
+      <a class="signout access-link" id="access" href="/access" hidden>Access</a>
+      <div class="theme" role="radiogroup" aria-label="Theme">
+        <button type="button" data-theme-choice="light" role="radio" aria-label="Light" title="Light"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2.5v2.2M12 19.3v2.2M4.4 4.4l1.6 1.6M18 18l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.4 19.6l1.6-1.6M18 6l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+        <button type="button" data-theme-choice="dark" role="radio" aria-label="Dark" title="Dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.2A8.2 8.2 0 1 1 9.8 3.5a6.6 6.6 0 0 0 10.7 10.7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></button>
+        <button type="button" data-theme-choice="system" role="radio" aria-label="System" title="System"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 20h8M12 16v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      </div>
+      <a class="signout" href="/oauth2/sign_out?rd=https://parramato.com/signin.html">Sign out</a>
+    </div>
+  </div>
   <header class="mast">
     <p class="kicker">Assam Real Estate Regulatory Authority · read 1 December 2026</p>
     <h1>Unsold inventory in Guwahati</h1>
@@ -16,6 +57,16 @@
 
   <main>
     <section class="hero" id="hero" aria-live="polite"></section>
+
+    <section class="map-block" aria-label="Unsold flats by locality">
+      <div id="map" role="img" aria-label="Map of Guwahati localities named in RERA filings"></div>
+      <div class="legend" aria-hidden="true">
+        <span class="swatch light"></span><span>Fewer unsold</span>
+        <span class="swatch dark"></span><span>More unsold</span>
+      </div>
+      <p class="map-note" id="map-note"></p>
+      <div class="chips" id="unplaced"></div>
+    </section>
 
     <div class="toolbar">
       <div class="filters" id="filters" role="tablist" aria-label="Which projects to show"></div>
@@ -34,16 +85,6 @@
         </span>
       </div>
     </div>
-
-    <section class="map-block" aria-label="Unsold flats by locality">
-      <div id="map" role="img" aria-label="Map of Guwahati localities named in RERA filings"></div>
-      <div class="legend" aria-hidden="true">
-        <span class="swatch light"></span><span>Fewer unsold</span>
-        <span class="swatch dark"></span><span>More unsold</span>
-      </div>
-      <p class="map-note" id="map-note"></p>
-      <div class="chips" id="unplaced"></div>
-    </section>
 
     <p class="list-head" id="list-head" hidden></p>
     <p class="read-progress" id="read-progress"></p>
@@ -74,12 +115,19 @@
     <footer class="note">
       <p>Built is the latest percent on the architect’s letter. The engineer’s infrastructure percent is separate and appears when that letter can be read. Money uses the latest quarter only. Mostly spent means construction and infrastructure spending is at least 75% of what buyers have paid. Partly spent means that share is from 40% up to 75%. Little spent means it is under 40%. Little collected means both amounts are under 1 lakh. Certs counts the architect’s letter, the engineer’s letter, the non-encumbrance certificate, the no-litigation certificate, and the jamabandi. A letter counts only when it is on the filing and could be read. Jamabandi counts when the upload is there. Hover a number below 5 for the ones left out. Approvals counts how many of roads, water, electricity, sewage, storm water, and fire are marked yes. An empty BHK or carpet line is shown under what is for sale. A blank means the filing has not been read yet.</p>
       <p>Popularity runs from 0 to 100 among projects whose filed handover is December 2026 or later and which still have units unsold. 100 is the most popular and 0 is the least: the score is how far the sold share sits above the typical project with the same handover. A project with nothing left unsold is out of stock and is left blank. A filed date before this month is left blank too. A project with no unit total, no handover date, or sales that do not add up also has no score.</p>
-      <p><a href="/oauth2/sign_out?rd=https://parramato.com/">Sign out</a></p>
       <p>Figures are what promoters filed on <a href="https://rera.assam.gov.in/admincontrol/registered_projects/1">rera.assam.gov.in</a>. A circle sits on the locality named in that filing, placed from the place name. RERA does not print a latitude on the page, and the uploaded locational maps are scanned drawings, so this is the neighbourhood and not the building. None of these projects has a completion or occupancy certificate, so none is ready to move. The handover month is the likely completion the promoter wrote on the registration form, not a revised date from a later quarter. A builder’s project count is every Assam RERA registration under that promoter, treating M/S, Pvt and Ltd as the same name. A filing marked inconsistent reports quarter-by-quarter sales that add up past the stated total, or a quarter that reads as a running total. Those unsold counts use the latest quarter. Two filings put the site area in the plot column and are left out of the plot totals. Projects with only a registration form have no sold or unsold figure yet.</p>
     </footer>
   </main>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="inventory.js?v=12"></script>
-  <script src="app.js?v=26"></script>
+  <script src="theme.js?v=2"></script>
+  <script src="app.js?v=27"></script>
+  <script>
+    fetch("/api/me").then(function (res) {
+      return res.ok ? res.json() : null;
+    }).then(function (me) {
+      if (me && me.admin) document.getElementById("access").hidden = false;
+    }).catch(function () {});
+  </script>
 </body>
 </html>

@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Access · Parramato</title>
+  <link rel="icon" href="/favicon.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css?v=26">
+  <script>
+    (function () {
+      var c = localStorage.getItem("parramato-theme") || "system";
+      var dark = c === "dark" || (c === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+    })();
+    (function () {
+      var key = "parramato-day";
+      function day(d) {
+        return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+      }
+      var today = day(new Date());
+      var saved = localStorage.getItem(key);
+      function out() {
+        localStorage.removeItem(key);
+        location.replace("/oauth2/sign_out?rd=" + encodeURIComponent("https://parramato.com/signin.html"));
+      }
+      if (saved && saved !== today) { out(); return; }
+      localStorage.setItem(key, today);
+      var IST = 5.5 * 60 * 60 * 1000;
+      var clock = new Date(Date.now() + IST);
+      var next = Date.UTC(clock.getUTCFullYear(), clock.getUTCMonth(), clock.getUTCDate() + 1) - IST;
+      setTimeout(out, Math.max(1000, next - Date.now()));
+    })();
+  </script>
+</head>
+<body>
+  <div class="top">
+    <a class="brand" href="/"><img src="/logo.png" alt=""><span class="brand-text"><span class="brand-name">Parramato</span><span class="brand-line">real estate</span></span></a>
+    <div class="top-actions">
+      <div class="theme" role="radiogroup" aria-label="Theme">
+        <button type="button" data-theme-choice="light" role="radio" aria-label="Light" title="Light"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2.5v2.2M12 19.3v2.2M4.4 4.4l1.6 1.6M18 18l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.4 19.6l1.6-1.6M18 6l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+        <button type="button" data-theme-choice="dark" role="radio" aria-label="Dark" title="Dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.2A8.2 8.2 0 1 1 9.8 3.5a6.6 6.6 0 0 0 10.7 10.7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></button>
+        <button type="button" data-theme-choice="system" role="radio" aria-label="System" title="System"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 20h8M12 16v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      </div>
+      <a class="signout" href="/oauth2/sign_out?rd=https://parramato.com/signin.html">Sign out</a>
+    </div>
+  </div>
+  <main class="access-page">
+    <h1>Access</h1>
+    <p class="lede">Add a Google address to let that account sign in. Removing an address signs that account out of new visits.</p>
+    <form class="access-form" id="add">
+      <label class="sr" for="email">Email address</label>
+      <input id="email" name="email" type="email" autocomplete="off" placeholder="name@example.com" required>
+      <button class="go" type="submit">Add</button>
+    </form>
+    <p class="access-msg" id="msg" role="status"></p>
+    <ul class="access-list" id="list"></ul>
+  </main>
+  <script src="/theme.js?v=2"></script>
+  <script>
+    (function () {
+      var list = document.getElementById("list");
+      var msg = document.getElementById("msg");
+      var input = document.getElementById("email");
+      function escapeHtml(s) {
+        return s.replace(/[&<>"']/g, function (c) {
+          return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
+        });
+      }
+      function note(text, bad) {
+        msg.textContent = text || "";
+        msg.classList.toggle("bad", !!bad);
+      }
+      function draw(data) {
+        list.innerHTML = data.emails.map(function (row) {
+          var action = row.admin
+            ? '<span class="badge">Admin</span>'
+            : '<button type="button" class="remove" data-email="' + escapeHtml(row.email) + '">Remove</button>';
+          return '<li><span class="who">' + escapeHtml(row.email) + '</span>' + action + '</li>';
+        }).join("");
+      }
+      function load() {
+        return fetch("/api/access").then(function (res) {
+          return res.json().then(function (data) {
+            if (!res.ok) throw new Error(data.error || "Could not load the list.");
+            draw(data);
+          });
+        }).catch(function (err) {
+          note(err.message, true);
+        });
+      }
+      document.getElementById("add").addEventListener("submit", function (event) {
+        event.preventDefault();
+        note("");
+        fetch("/api/access", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: input.value })
+        }).then(function (res) {
+          return res.json().then(function (data) {
+            if (!res.ok) throw new Error(data.error || "Could not add that address.");
+            input.value = "";
+            draw(data);
+          });
+        }).catch(function (err) {
+          note(err.message, true);
+        });
+      });
+      list.addEventListener("click", function (event) {
+        var btn = event.target.closest(".remove");
+        if (!btn) return;
+        note("");
+        fetch("/api/access", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: btn.getAttribute("data-email") })
+        }).then(function (res) {
+          return res.json().then(function (data) {
+            if (!res.ok) throw new Error(data.error || "Could not remove that address.");
+            draw(data);
+          });
+        }).catch(function (err) {
+          note(err.message, true);
+        });
+      });
+      load();
+    })();
+  </script>
+</body>
+</html>
