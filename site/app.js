@@ -445,8 +445,11 @@ function renderRows(rows) {
       ? `<td class="num">—</td>`
       : `<td class="num${certs < 5 ? " gap" : ""}" title="${escapeHtml(certGaps.join("; "))}">${certs}/5</td>`;
     const approvalCell = approvals == null ? "—" : `${approvals}/6`;
+    const certBadge = r.builder_oc
+      ? `<span class="oc" title="${fmt(r.builder_oc)} with an occupancy certificate"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3.5" width="16" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 7.2h8M8 10.4h5.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="16.8" r="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10.2 18.7 9.2 21.4l2.8-1.2 2.8 1.2-1-2.7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg>${fmt(r.builder_oc)}</span>`
+      : "";
     const builderCell = r.builder_n
-      ? `${fmt(r.builder_n)}${r.builder_oc ? `<span class="sub">${fmt(r.builder_oc)} with a certificate</span>` : ""}`
+      ? `<span class="projects">${fmt(r.builder_n)}${certBadge}</span>`
       : "—";
     return `<tr class="project${open ? " open" : ""}" data-reg="${escapeHtml(r.reg)}" role="button" tabindex="0" aria-expanded="${open}">
       <td><span class="name">${escapeHtml(r.name)}</span><span class="promoter">${escapeHtml(r.promoter || "")}</span>${buyerLine(r)}${marks}</td>

@@ -311,6 +311,21 @@ th {
 }
 th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 td.num .sub { text-align: right; }
+.projects { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.oc {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px 1px 5px;
+  border: 1px solid color-mix(in srgb, var(--pine) 45%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--pine) 14%, transparent);
+  color: var(--pine);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.oc svg { width: 13px; height: 13px; flex: none; }
 th[aria-sort="descending"]::after { content: " ↓"; }
 th[aria-sort="ascending"]::after { content: " ↑"; }
 tbody tr.project { cursor: pointer; }
