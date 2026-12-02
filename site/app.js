@@ -352,7 +352,7 @@ function buyerDetail(r) {
   }).join("");
   const units = (r.units || []).map((unit) => {
     const bhk = unit.bhk ? `${unit.bhk} BHK` : (unit.label || "Unit");
-    const carpet = unit.carpet == null ? "carpet area not stated" : `${unit.carpet} sq m carpet`;
+    const carpet = unit.carpet == null ? "carpet area not stated" : `${fmt(Math.round(unit.carpet * 10.7639104167))} sq ft carpet`;
     const towers = unit.towers == null ? "" : `, ${unit.towers} tower${Number(unit.towers) === 1 ? "" : "s"}`;
     return `<li>${escapeHtml(`${bhk}, ${carpet}, ${fmt(unit.count)} units${towers}`)}</li>`;
   }).join("");
