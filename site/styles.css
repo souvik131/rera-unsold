@@ -231,10 +231,7 @@ main {
   border-radius: 8px;
   background: var(--card);
 }
-html[data-theme="dark"] .leaflet-tile-pane {
-  filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.95);
-}
-.leaflet-container { font: inherit; }
+#map { overflow: hidden; }
 .legend {
   display: flex;
   align-items: center;
@@ -478,7 +475,7 @@ td.late { font-weight: 600; }
   .stat { padding: 12px; min-width: 0; }
   .stat .value { font-size: 22px; }
   .stat .label { overflow-wrap: anywhere; }
-  #map, .leaflet-container { height: 280px; max-width: 100%; overflow: hidden; }
+  #map { height: 280px; max-width: 100%; overflow: hidden; }
   .list-head { font-size: 22px; }
   .stick { position: static; }
   .filters button { font-size: 13px; padding: 6px 10px; }

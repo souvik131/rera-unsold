@@ -371,6 +371,11 @@ def main():
     rows = load_inventory()
     place_missing(rows)
     save_inventory(rows)
+    try:
+        from geocode_addresses import refresh
+        refresh(rows)
+    except Exception:
+        print("address geocode skipped", flush=True)
     CACHE.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(next_state))
     stamp_read_date(datetime.now(IST))

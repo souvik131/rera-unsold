@@ -8,8 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=31">
+  <link rel="stylesheet" href="styles.css?v=32">
   <script>
     (function () {
       var c = localStorage.getItem("parramato-theme") || "system";
@@ -52,14 +51,14 @@
   <header class="mast">
     <p class="kicker">Assam Real Estate Regulatory Authority · read 1 December 2026</p>
     <h1>Unsold inventory in Guwahati</h1>
-    <p class="lede">Ongoing projects in Kamrup Metro and North Guwahati with no completion or occupancy certificate. Unsold flats are the units on the quarterly progress report, minus what the promoter reported sold. The map groups them by the locality written on the RERA filing.</p>
+    <p class="lede">Ongoing projects in Kamrup Metro and North Guwahati with no completion or occupancy certificate. Unsold flats are the units on the quarterly progress report, minus what the promoter reported sold. The map is Google Maps. A pin is the address on the filing when it can be placed, and otherwise the locality.</p>
   </header>
 
   <main>
     <section class="hero" id="hero" aria-live="polite"></section>
 
     <section class="map-block" aria-label="Unsold flats by locality">
-      <div id="map" role="img" aria-label="Map of Guwahati localities named in RERA filings"></div>
+      <div id="map" role="img" aria-label="Google map of Guwahati project addresses"></div>
       <div class="legend" aria-hidden="true">
         <span class="swatch light"></span><span>Fewer unsold</span>
         <span class="swatch dark"></span><span>More unsold</span>
@@ -122,10 +121,10 @@
     </div>
     <p class="empty" id="empty" hidden>No projects match.</p>
   </main>
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="maps-key.js"></script>
   <script src="inventory.js?v=12"></script>
   <script src="theme.js?v=2"></script>
-  <script src="app.js?v=35"></script>
+  <script src="app.js?v=36"></script>
   <script>
     fetch("/api/me").then(function (res) {
       return res.ok ? res.json() : null;

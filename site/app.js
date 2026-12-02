@@ -655,8 +655,64 @@ function shade(t) {
 }
 
 let map;
-let layer;
+let markers = [];
 let fittedFor = "";
+let mapToken = 0;
+let geocodesPromise = null;
+
+const NIGHT = [
+  { elementType: "geometry", stylers: [{ color: "#1d232b" }] },
+  { elementType: "labels.text.fill", stylers: [{ color: "#8b949e" }] },
+  { elementType: "labels.text.stroke", stylers: [{ color: "#1d232b" }] },
+  { featureType: "road", elementType: "geometry", stylers: [{ color: "#2b333d" }] },
+  { featureType: "water", elementType: "geometry", stylers: [{ color: "#0e1520" }] },
+  { featureType: "poi", stylers: [{ visibility: "off" }] },
+];
+
+function inGuwahati(lat, lng) {
+  return lat >= 25.95 && lat <= 26.4 && lng >= 91.35 && lng <= 92.1;
+}
+
+function mapStyles() {
+  return document.documentElement.dataset.theme === "dark" ? NIGHT : [];
+}
+
+function ensureMaps() {
+  if (window.google && window.google.maps) return Promise.resolve(true);
+  if (!window.MAPS_KEY) return Promise.resolve(false);
+  if (!ensureMaps.pending) {
+    ensureMaps.pending = new Promise((resolve, reject) => {
+      window.__parramatoMaps = () => resolve(true);
+      const script = document.createElement("script");
+      script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(window.MAPS_KEY)}&callback=__parramatoMaps&v=weekly`;
+      script.async = true;
+      script.onerror = () => reject(new Error("map"));
+      document.head.appendChild(script);
+    });
+  }
+  return ensureMaps.pending;
+}
+
+function loadGeocodes() {
+  if (!geocodesPromise) {
+    geocodesPromise = fetch("geocodes.json", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : {}))
+      .catch(() => ({}))
+      .then((data) => (data && typeof data === "object" ? data : {}));
+  }
+  return geocodesPromise;
+}
+
+function placed(row, geocodes) {
+  const hit = geocodes[row.reg];
+  if (hit && inGuwahati(Number(hit.lat), Number(hit.lng))) {
+    return { lat: Number(hit.lat), lng: Number(hit.lng), precise: true };
+  }
+  if (row.lat != null && row.lng != null && inGuwahati(Number(row.lat), Number(row.lng))) {
+    return { lat: Number(row.lat), lng: Number(row.lng), precise: false };
+  }
+  return null;
+}
 
 function highlightedArea() {
   if (state.open) {
@@ -674,18 +730,37 @@ function selectArea(name) {
 }
 
 function updateMap(rows) {
+  const token = ++mapToken;
+  Promise.all([ensureMaps(), loadGeocodes()]).then(([, geocodes]) => {
+    if (token !== mapToken) return;
+    paintMap(rows, geocodes);
+  }).catch(() => {
+    if (token !== mapToken) return;
+    const host = document.getElementById("map");
+    if (!map) host.textContent = "The map could not be loaded.";
+  });
+}
+
+function paintMap(rows, geocodes) {
   const noun = metricNoun();
-  const located = rows.filter((r) => r.area && r.lat != null && r.lng != null);
+  const spots = rows.map((r) => ({ row: r, pin: placed(r, geocodes) })).filter((item) => item.pin);
+  const precise = spots.filter((item) => item.pin.precise);
+  const localityRows = spots.filter((item) => !item.pin.precise && item.row.area);
   const note = document.getElementById("map-note");
-  const localities = new Set(located.map((r) => r.area));
-  const unnamed = rows.filter((r) => !r.area).length;
-  note.textContent = localities.size
-    ? `${localities.size.toLocaleString("en-IN")} localities on the map, coloured by ${noun}. Click a circle to list the projects filed there.${unnamed ? ` ${unnamed.toLocaleString("en-IN")} filings name a house or a street and stay in the list below.` : ""}`
-    : "Localities from the RERA addresses are not on the map yet.";
+  const unnamed = rows.filter((r) => !r.area && !placed(r, geocodes)).length;
+  if (precise.length) {
+    const localities = new Set(localityRows.map((item) => item.row.area));
+    note.textContent = `${precise.length.toLocaleString("en-IN")} projects are pinned to the address on the filing.${localities.size ? ` ${localities.size.toLocaleString("en-IN")} localities still share one circle.` : ""} Click a pin to list that place.`;
+  } else {
+    const localities = new Set(localityRows.map((item) => item.row.area));
+    note.textContent = localities.size
+      ? `${localities.size.toLocaleString("en-IN")} localities on the map, coloured by ${noun}. Click a circle to list the projects filed there.${unnamed ? ` ${unnamed.toLocaleString("en-IN")} filings name a house or a street and stay in the list below.` : ""}`
+      : "Addresses from the RERA filings are not on the map yet.";
+  }
 
   const stray = new Map();
   rows.forEach((r) => {
-    if (!r.area || r.lat != null) return;
+    if (!r.area || placed(r, geocodes)) return;
     stray.set(r.area, (stray.get(r.area) || 0) + 1);
   });
   document.getElementById("unplaced").innerHTML = [...stray.entries()]
@@ -694,63 +769,101 @@ function updateMap(rows) {
     .join("");
 
   const host = document.getElementById("map");
-  if (!window.L) {
-    host.textContent = "The map could not be loaded.";
+  if (!(window.google && window.google.maps)) {
+    if (!map) host.textContent = "The map could not be loaded.";
     return;
   }
   if (!map) {
-    map = L.map(host, { scrollWheelZoom: false });
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap",
-      maxZoom: 18,
-    }).addTo(map);
-    map.setView([26.15, 91.75], 12);
-    layer = L.layerGroup().addTo(map);
-    map.on("click", () => {
-      if (!state.area) return;
+    map = new google.maps.Map(host, {
+      center: { lat: 26.15, lng: 91.75 },
+      zoom: 12,
+      gestureHandling: "cooperative",
+      styles: mapStyles(),
+      mapTypeControl: false,
+      streetViewControl: false,
+      fullscreenControl: false,
+    });
+    map.addListener("click", () => {
+      if (!state.area && !state.open) return;
       state.area = null;
+      state.open = null;
       render();
     });
+  } else {
+    map.setOptions({ styles: mapStyles() });
   }
-  layer.clearLayers();
-  const grouped = new Map();
-  located.forEach((r) => {
-    if (!grouped.has(r.area)) grouped.set(r.area, []);
-    grouped.get(r.area).push(r);
+  markers.forEach((marker) => marker.setMap(null));
+  markers = [];
+
+  const bubbles = [];
+  precise.forEach((item) => {
+    bubbles.push({
+      name: item.row.area || item.row.location || item.row.name,
+      projects: [item.row],
+      value: weight(item.row),
+      lat: item.pin.lat,
+      lng: item.pin.lng,
+      precise: true,
+    });
   });
-  const bubbles = [...grouped.entries()].map(([name, projects]) => ({
-    name,
-    projects,
-    value: projects.reduce((sum, r) => sum + weight(r), 0),
-    lat: projects[0].lat,
-    lng: projects[0].lng,
-  }));
+  const grouped = new Map();
+  localityRows.forEach((item) => {
+    if (!grouped.has(item.row.area)) grouped.set(item.row.area, []);
+    grouped.get(item.row.area).push(item);
+  });
+  grouped.forEach((items, name) => {
+    bubbles.push({
+      name,
+      projects: items.map((item) => item.row),
+      value: items.reduce((sum, item) => sum + weight(item.row), 0),
+      lat: items[0].pin.lat,
+      lng: items[0].pin.lng,
+      precise: false,
+    });
+  });
+
   const max = Math.max(1, ...bubbles.map((g) => g.value));
-  const bounds = [];
+  const bounds = new google.maps.LatLngBounds();
   bubbles.forEach((g) => {
     const t = Math.sqrt(g.value / max);
-    const selected = highlightedArea() === g.name;
-    const marker = L.circleMarker([g.lat, g.lng], {
-      radius: 12 + 18 * t,
-      color: selected ? cssColor("--ink", "#e6edf3") : cssColor("--muted", "#7d8590"),
-      weight: selected ? 3 : 1,
-      fillColor: g.value ? shade(t) : cssColor("--pine", "#4ade80"),
-      fillOpacity: selected ? 0.92 : 0.28,
-      opacity: selected ? 1 : 0.45,
+    const selected = g.precise
+      ? (state.open && g.projects.some((r) => r.reg === state.open)) || highlightedArea() === g.name
+      : highlightedArea() === g.name;
+    const marker = new google.maps.Marker({
+      position: { lat: g.lat, lng: g.lng },
+      map,
+      title: g.precise
+        ? `${g.projects[0].name} · ${g.name}`
+        : `${g.name} · ${fmt(g.value)} ${noun} · ${g.projects.length} ${g.projects.length === 1 ? "project" : "projects"}`,
+      zIndex: selected ? 1000 : Math.round(t * 100),
+      icon: {
+        path: google.maps.SymbolPath.CIRCLE,
+        scale: g.precise ? 7 : 8 + 14 * t,
+        fillColor: g.value ? shade(t) : cssColor("--pine", "#4ade80"),
+        fillOpacity: selected ? 0.95 : 0.55,
+        strokeColor: selected ? cssColor("--ink", "#e6edf3") : cssColor("--muted", "#7d8590"),
+        strokeWeight: selected ? 2 : 1,
+      },
     });
-    const projectsWord = g.projects.length === 1 ? "project" : "projects";
-    marker.bindTooltip(`${g.name} · ${fmt(g.value)} ${noun} · ${g.projects.length} ${projectsWord}`, { direction: "top" });
-    marker.on("click", (event) => {
-      L.DomEvent.stopPropagation(event);
+    marker.addListener("click", () => {
+      if (g.precise && g.projects.length === 1) {
+        state.area = g.projects[0].area || null;
+        state.open = g.projects[0].reg;
+        render();
+        document.getElementById("list-head").scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
       selectArea(g.name);
     });
-    marker.addTo(layer);
-    if (selected) marker.bringToFront();
-    bounds.push([g.lat, g.lng]);
+    markers.push(marker);
+    bounds.extend(marker.getPosition());
   });
-  const fitKey = `${state.stock}|${state.q}|${state.horizon}|${state.bhk}|${state.sqft}|${bounds.length}`;
-  if (bounds.length && fittedFor !== fitKey) {
-    map.fitBounds(bounds, { padding: [28, 28], maxZoom: 13 });
+  const fitKey = `${state.stock}|${state.q}|${state.horizon}|${state.bhk}|${state.sqft}|${bubbles.length}|${precise.length}`;
+  if (bubbles.length && fittedFor !== fitKey) {
+    map.fitBounds(bounds, 28);
+    google.maps.event.addListenerOnce(map, "idle", () => {
+      if (map.getZoom() > 14) map.setZoom(14);
+    });
     fittedFor = fitKey;
   }
 }
