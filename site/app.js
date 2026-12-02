@@ -576,13 +576,13 @@ function renderRows(rows) {
     const when = handoverParts(r);
     const heat = r.popularity == null ? "" : r.popularity >= 67 ? "green" : r.popularity >= 34 ? "yellow" : "red";
     const popularityCell = r.popularity == null
-      ? `<td class="num">—</td>`
-      : `<td class="num heat ${heat}">${fmt(r.popularity)}</td>`;
+      ? `<td class="num" data-label="Popular">—</td>`
+      : `<td class="num heat ${heat}" data-label="Popular">${fmt(r.popularity)}</td>`;
     const risk = riskScore(r);
     const riskBand = !risk ? "" : risk.score <= 33 ? "low" : risk.score <= 66 ? "mid" : "high";
     const riskCell = !risk
-      ? `<td class="num" title="${escapeHtml(riskBlankReason(r))}">—</td>`
-      : `<td class="num risk ${riskBand}" title="${escapeHtml(risk.reasons.join(". ") || "Nothing on this filing added points")}">${fmt(risk.score)}</td>`;
+      ? `<td class="num" data-label="Risk" title="${escapeHtml(riskBlankReason(r))}">—</td>`
+      : `<td class="num risk ${riskBand}" data-label="Risk" title="${escapeHtml(risk.reasons.join(". ") || "Nothing on this filing added points")}">${fmt(risk.score)}</td>`;
     const handoverCell = when
       ? `${when.label}${when.past ? `<span class="sub">Passed, no certificate</span>` : ""}`
       : "—";
@@ -605,10 +605,10 @@ function renderRows(rows) {
       : "—";
     return `<tr class="project${open ? " open" : ""}" data-reg="${escapeHtml(r.reg)}" role="button" tabindex="0" aria-expanded="${open}">
       <td><span class="name">${escapeHtml(r.name)}</span><span class="promoter">${escapeHtml(r.promoter || "")}</span>${buyerLine(r)}${marks}</td>
-      <td class="num unsold">${unsoldLabel}</td>
+      <td class="num unsold" data-label="Unsold">${unsoldLabel}</td>
       ${popularityCell}
       ${riskCell}
-      <td class="${when && when.past ? "late" : ""}">${handoverCell}</td>
+      <td class="${when && when.past ? "late" : ""}" data-label="Handover">${handoverCell}</td>
       <td class="num">${builtCell}</td>
       ${moneyCell}
       ${certCell}
