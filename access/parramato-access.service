@@ -5,7 +5,7 @@ After=network.target
 [Service]
 User=www-data
 Group=www-data
-ExecStart=/usr/bin/python3 /opt/parramato/access.py
+ExecStart=/usr/bin/python3 /var/www/rera-unsold/access/access.py
 Restart=on-failure
 NoNewPrivileges=true
 
