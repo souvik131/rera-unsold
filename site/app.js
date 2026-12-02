@@ -37,6 +37,7 @@ const BHKS = [
   ["3", "3 BHK"],
   ["4", "4 BHK"],
   ["5", "5+ BHK"],
+  ["unknown", "Unknown", "Bedroom count is not on the filing"],
 ];
 
 const SIZES = [
@@ -46,6 +47,7 @@ const SIZES = [
   ["1200", "900–1,200"],
   ["1800", "1,200–1,800"],
   ["1800+", "1,800+"],
+  ["unknown", "Unknown", "Carpet area is not on the filing"],
 ];
 
 const SQFT_PER_SQM = 10.7639104167;
@@ -181,7 +183,7 @@ function bedroomCount(unit) {
 
 function carpetSqft(unit) {
   const n = Number(unit.carpet);
-  if (!Number.isFinite(n)) return null;
+  if (!Number.isFinite(n) || n <= 0) return null;
   return n * SQFT_PER_SQM;
 }
 
@@ -195,14 +197,25 @@ function sizeMatches(sqft, id) {
   return sqft >= 1800;
 }
 
+function bedroomBucket(unit) {
+  const beds = bedroomCount(unit);
+  if (beds == null) return null;
+  return beds >= 5 ? "5" : String(beds);
+}
+
 function matchesHome(r) {
   if (!state.bhk && !state.sqft) return true;
-  return (r.units || []).some((unit) => {
-    if (state.bhk) {
-      const beds = bedroomCount(unit);
-      if (beds == null) return false;
-      if ((beds >= 5 ? "5" : String(beds)) !== state.bhk) return false;
-    }
+  const units = r.units || [];
+  const statedBeds = units.some((unit) => bedroomBucket(unit) != null);
+  const statedSize = units.some((unit) => carpetSqft(unit) != null);
+  if (state.bhk === "unknown" && statedBeds) return false;
+  if (state.sqft === "unknown" && statedSize) return false;
+  if (state.bhk === "unknown" && (!state.sqft || state.sqft === "unknown")) return true;
+  if (state.sqft === "unknown" && !state.bhk) return true;
+  if (state.bhk === "unknown") return units.some((unit) => sizeMatches(carpetSqft(unit), state.sqft));
+  if (state.sqft === "unknown") return units.some((unit) => bedroomBucket(unit) === state.bhk);
+  return units.some((unit) => {
+    if (state.bhk && bedroomBucket(unit) !== state.bhk) return false;
     return sizeMatches(carpetSqft(unit), state.sqft);
   });
 }
@@ -210,11 +223,12 @@ function matchesHome(r) {
 function renderChoice(hostId, options, key, attr) {
   const host = document.getElementById(hostId);
   const saved = state[key];
-  host.innerHTML = options.map(([id, label]) => {
+  host.innerHTML = options.map(([id, label, title]) => {
     state[key] = id;
     const n = visible({ ignoreArea: true }).length;
     const on = saved === id;
-    return `<button type="button" role="tab" data-${attr}="${id}" aria-selected="${on}"><span>${label}</span><span class="count">${n.toLocaleString("en-IN")}</span></button>`;
+    const tip = title ? ` title="${escapeHtml(title)}"` : "";
+    return `<button type="button" role="tab" data-${attr}="${id}" aria-selected="${on}"${tip}><span>${label}</span><span class="count">${n.toLocaleString("en-IN")}</span></button>`;
   }).join("");
   state[key] = saved;
 }
