@@ -347,6 +347,10 @@ td.heat { font-weight: 650; }
 td.heat.green { color: var(--pine); }
 td.heat.yellow { color: var(--amber); }
 td.heat.red { color: var(--rust); }
+td.risk { font-weight: 650; }
+td.risk.low { color: var(--pine); }
+td.risk.mid { color: var(--amber); }
+td.risk.high { color: var(--rust); }
 td.money, .money, .buyer-line { font-weight: 650; }
 .money.green, .buyer-line.green { color: var(--pine); }
 .money.yellow, .buyer-line.yellow { color: var(--amber); }
@@ -476,7 +480,6 @@ td.late { font-weight: 600; }
   th { letter-spacing: 0; font-size: 11px; }
   th.num { text-align: left; }
   .buyer-line { display: block; font-size: 13px; font-weight: 600; margin-top: 2px; }
-  th:nth-child(5), td:nth-child(5),
   th:nth-child(6), td:nth-child(6),
   th:nth-child(7), td:nth-child(7),
   th:nth-child(8), td:nth-child(8),
@@ -484,11 +487,13 @@ td.late { font-weight: 600; }
   th:nth-child(10), td:nth-child(10),
   th:nth-child(11), td:nth-child(11),
   th:nth-child(12), td:nth-child(12),
-  th:nth-child(13), td:nth-child(13) { display: none; }
+  th:nth-child(13), td:nth-child(13),
+  th:nth-child(14), td:nth-child(14) { display: none; }
   td.num .sub, td.late .sub { display: none; }
   th:nth-child(1) { width: auto; }
-  th:nth-child(2) { width: 3.4rem; }
-  th:nth-child(3) { width: 4.6rem; }
-  th:nth-child(4) { width: 4.4rem; }
+  th:nth-child(2) { width: 3.2rem; }
+  th:nth-child(3) { width: 3.6rem; }
+  th:nth-child(4) { width: 2.8rem; }
+  th:nth-child(5) { width: 4.2rem; }
   .name, .promoter { overflow-wrap: anywhere; }
 }

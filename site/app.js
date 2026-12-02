@@ -97,6 +97,11 @@ function sortValue(r) {
     if (r.popularity == null) return state.dir === "desc" ? -1 : 101;
     return r.popularity;
   }
+  if (state.sort === "risk") {
+    const risk = riskScore(r);
+    if (!risk) return state.dir === "desc" ? -1 : 101;
+    return risk.score;
+  }
   if (state.sort === "completion") {
     if (r.completion == null) return state.dir === "desc" ? -1 : 101;
     return r.completion;
@@ -314,6 +319,63 @@ function popularityNote(r) {
   return `Popular ${r.popularity} of 100. Among projects handing over this month or later, 100 is the most popular and 0 is the least.`;
 }
 
+const RISK_ASOF = new Date(2026, 11, 1);
+
+function monthsUntilHandover(handover) {
+  if (!handover) return null;
+  const [dd, mm, yyyy] = handover.split("-").map(Number);
+  if (!yyyy || !mm) return null;
+  return (new Date(yyyy, mm - 1, dd) - RISK_ASOF) / (1000 * 60 * 60 * 24 * 30.4375);
+}
+
+function riskScore(r) {
+  if (isInconsistent(r) || r.duplicate) return null;
+  if (r.land !== "free" && r.land !== "charged") return null;
+  if (r.cases !== "none" && r.cases !== "pending") return null;
+  let score = 0;
+  const reasons = [];
+  const add = (points, reason) => {
+    score += points;
+    reasons.push(reason);
+  };
+  if (r.land === "charged") add(70, "Land is charged");
+  if (r.cases === "pending") add(70, "A case is pending");
+  const money = r.money;
+  const moneyMissing = !money;
+  if (money && money.level === "red") add(35, "Under 40% of buyers' money is recorded as spent");
+  else if (money && money.level === "yellow") add(15, "Between 40% and 75% of buyers' money is recorded as spent");
+  else if (money && money.collected < 1 && money.spent < 1) add(8, "Under 1 lakh collected and under 1 lakh spent");
+  const comp = r.completion;
+  const months = monthsUntilHandover(r.handover);
+  if (months != null && months < 0 && comp != null && comp < 40) add(35, "Handover has passed and the building is under 40%");
+  else if (months != null && months < 0 && comp != null && comp < 75) add(15, "Handover has passed and the building is under 75%");
+  else if (months != null && months <= 12 && comp != null && comp < 40) add(15, "Handover is inside a year and the building is under 40%");
+  else if (months != null && months < 0 && comp == null) add(15, "Handover has passed and there is no architect's percent");
+  else if (comp == null) add(8, "No architect's percent");
+  if (moneyMissing && comp == null) add(20, "No money figures and no architect's percent");
+  else if (moneyMissing) add(8, "No money figures");
+  const fire = (r.nocs || []).find((item) => item.name === "Fire");
+  if (fire && fire.status === "No") add(10, "Fire is marked No");
+  if ((r.builder_n || 0) >= 3 && !(r.builder_oc > 0)) add(5, "Three or more projects and none has an occupancy certificate");
+  return { score: Math.min(100, score), reasons };
+}
+
+function riskBlankReason(r) {
+  if (isInconsistent(r)) return "No risk score. The sales figures on this filing do not add up.";
+  if (r.duplicate) return "No risk score. This registration is a duplicate.";
+  if (r.land !== "free" && r.land !== "charged") return "No risk score. The non-encumbrance certificate was not read.";
+  if (r.cases !== "none" && r.cases !== "pending") return "No risk score. The no-litigation certificate was not read.";
+  return "";
+}
+
+function riskNote(r) {
+  const blank = riskBlankReason(r);
+  if (blank) return blank;
+  const { score, reasons } = riskScore(r);
+  if (!reasons.length) return `Risk ${score} of 100. 0 is the least risk and 100 is the most. Nothing on this filing added points.`;
+  return `Risk ${score} of 100. 0 is the least risk and 100 is the most. ${reasons.join(". ")}.`;
+}
+
 function builderLine(r) {
   if (!r.builder_n) return "";
   const projects = r.builder_n === 1 ? "1 project" : `${r.builder_n.toLocaleString("en-IN")} projects`;
@@ -460,7 +522,7 @@ function detail(r) {
   const mapQuery = encodeURIComponent(`${r.location}, Guwahati, Assam`);
   links.push(`<a href="https://www.google.com/maps/search/?api=1&query=${mapQuery}" target="_blank" rel="noopener">This address on Google Maps</a>`);
   const mix = r.sold_by_type || r.mix;
-  return `<tr class="detail"><td colspan="13"><div class="detail-grid">
+  return `<tr class="detail"><td colspan="14"><div class="detail-grid">
     <div>
       <p><strong>${escapeHtml(r.promoter || "Promoter not named")}</strong></p>
       <p>${escapeHtml(r.reg)}</p>
@@ -471,6 +533,7 @@ function detail(r) {
     <div>
       <p class="${handoverParts(r) && handoverParts(r).past ? "handover late" : "handover"}">${escapeHtml(handoverNote(r))}</p>
       <p>${escapeHtml(popularityNote(r))}</p>
+      <p>${escapeHtml(riskNote(r))}</p>
       ${bits.join("")}
       ${mix ? `<p>Sales by type: ${escapeHtml(mix)}</p>` : ""}
       ${r.registered_units ? `<p>Flats listed at registration: ${fmt(r.registered_units)}</p>` : ""}
@@ -515,6 +578,11 @@ function renderRows(rows) {
     const popularityCell = r.popularity == null
       ? `<td class="num">—</td>`
       : `<td class="num heat ${heat}">${fmt(r.popularity)}</td>`;
+    const risk = riskScore(r);
+    const riskBand = !risk ? "" : risk.score <= 33 ? "low" : risk.score <= 66 ? "mid" : "high";
+    const riskCell = !risk
+      ? `<td class="num" title="${escapeHtml(riskBlankReason(r))}">—</td>`
+      : `<td class="num risk ${riskBand}" title="${escapeHtml(risk.reasons.join(". ") || "Nothing on this filing added points")}">${fmt(risk.score)}</td>`;
     const handoverCell = when
       ? `${when.label}${when.past ? `<span class="sub">Passed, no certificate</span>` : ""}`
       : "—";
@@ -539,6 +607,7 @@ function renderRows(rows) {
       <td><span class="name">${escapeHtml(r.name)}</span><span class="promoter">${escapeHtml(r.promoter || "")}</span>${buyerLine(r)}${marks}</td>
       <td class="num unsold">${unsoldLabel}</td>
       ${popularityCell}
+      ${riskCell}
       <td class="${when && when.past ? "late" : ""}">${handoverCell}</td>
       <td class="num">${builtCell}</td>
       ${moneyCell}
