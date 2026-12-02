@@ -227,7 +227,7 @@ function popularityNote(r) {
     return "No popularity score. The filed handover is before this month, so it is left out of the ranking.";
   }
   if (r.popularity == null) return "No popularity score. This filing has no unit total, no handover date, or sales that do not add up.";
-  return `Popularity ${r.popularity} of 100. Among projects handing over this month or later, 100 is the most popular and 0 is the least.`;
+  return `Popular ${r.popularity} of 100. Among projects handing over this month or later, 100 is the most popular and 0 is the least.`;
 }
 
 function builderLine(r) {
@@ -427,7 +427,10 @@ function renderRows(rows) {
       ? `<span class="area-name">${escapeHtml(r.area)}</span><span class="sub">${escapeHtml(r.location)}</span>${extra}`
       : `${escapeHtml(r.location)}${extra}`;
     const when = handoverParts(r);
-    const popularityCell = r.popularity == null ? "—" : fmt(r.popularity);
+    const heat = r.popularity == null ? "" : r.popularity >= 67 ? "green" : r.popularity >= 34 ? "yellow" : "red";
+    const popularityCell = r.popularity == null
+      ? `<td class="num">—</td>`
+      : `<td class="num heat ${heat}">${fmt(r.popularity)}</td>`;
     const handoverCell = when
       ? `${when.label}${when.past ? `<span class="sub">Passed, no certificate</span>` : ""}`
       : "—";
@@ -448,7 +451,7 @@ function renderRows(rows) {
     return `<tr class="project${open ? " open" : ""}" data-reg="${escapeHtml(r.reg)}" role="button" tabindex="0" aria-expanded="${open}">
       <td><span class="name">${escapeHtml(r.name)}</span><span class="promoter">${escapeHtml(r.promoter || "")}</span>${buyerLine(r)}${marks}</td>
       <td class="num unsold">${unsoldLabel}</td>
-      <td class="num">${popularityCell}</td>
+      ${popularityCell}
       <td class="${when && when.past ? "late" : ""}">${handoverCell}</td>
       <td class="num">${builtCell}</td>
       ${moneyCell}

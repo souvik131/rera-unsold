@@ -328,6 +328,10 @@ tbody tr.project.open { background: var(--card); }
   color: var(--rust);
 }
 td.unsold, td.late { color: var(--rust); font-weight: 650; }
+td.heat { font-weight: 650; }
+td.heat.green { color: var(--pine); }
+td.heat.yellow { color: var(--amber); }
+td.heat.red { color: var(--rust); }
 td.money, .money, .buyer-line { font-weight: 650; }
 .money.green, .buyer-line.green { color: var(--pine); }
 .money.yellow, .buyer-line.yellow { color: var(--amber); }

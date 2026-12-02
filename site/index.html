@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=27">
+  <link rel="stylesheet" href="styles.css?v=28">
   <script>
     (function () {
       var c = localStorage.getItem("parramato-theme") || "system";
@@ -95,13 +95,13 @@
           <tr>
             <th data-sort="name">Project</th>
             <th data-sort="unsold" class="num">Unsold</th>
-            <th data-sort="popularity" class="num" title="100 is the most popular and 0 the least, among projects that still have units left and hand over this month or later.">Popularity</th>
+            <th data-sort="popularity" class="num" title="100 is the most popular and 0 the least, among projects that still have units left and hand over this month or later. 67 and above is green, 34 to 66 is yellow, 33 and below is red.">Popular</th>
             <th data-sort="handover">Handover</th>
             <th data-sort="completion" class="num" title="Latest percent on the architect's letter">Built</th>
             <th data-sort="money" title="How much of the buyers' money is recorded as spent on the building">Money</th>
             <th data-sort="certs" class="num" title="How many of the five certificates count: architect, engineer, non-encumbrance, no-litigation, and jamabandi. A letter counts when it is uploaded and could be read. Jamabandi counts when the upload is there.">Certs</th>
             <th data-sort="approvals" class="num" title="How many of roads, water, electricity, sewage, storm water, and fire are marked Yes">Approvals</th>
-            <th data-sort="builder" class="num">Builder <span class="wide-only">projects</span></th>
+            <th data-sort="builder" class="num">Projects</th>
             <th data-sort="sold" class="num">Sold</th>
             <th data-sort="total" class="num">Total</th>
             <th data-sort="quarter">Latest quarter</th>
@@ -116,7 +116,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="inventory.js?v=12"></script>
   <script src="theme.js?v=2"></script>
-  <script src="app.js?v=29"></script>
+  <script src="app.js?v=30"></script>
   <script>
     fetch("/api/me").then(function (res) {
       return res.ok ? res.json() : null;
