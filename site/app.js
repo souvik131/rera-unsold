@@ -1,0 +1,733 @@
+const data = window.INVENTORY;
+
+const FILTERS = [
+  ["flats", "Flats"],
+  ["commercial", "Commercial"],
+  ["plots", "Plots"],
+  ["registered", "No sales return"],
+  ["uncounted", "No unit count"],
+  ["all", "All projects"],
+];
+
+const state = {
+  stock: "flats",
+  q: "",
+  includeInconsistent: false,
+  showDup: false,
+  sort: "unsold",
+  dir: "desc",
+  open: null,
+  area: null,
+  horizon: "",
+};
+
+const HORIZONS = [
+  ["", "All dates"],
+  ["3", "Next 3 months"],
+  ["6", "Next 6 months"],
+  ["12", "Next 1 year"],
+];
+
+const fmt = (n) => (n === null || n === undefined || n === "" ? "—" : Number(n).toLocaleString("en-IN"));
+
+function isInconsistent(r) {
+  return /sales|quarter/i.test(r.flag || "");
+}
+
+function matchesStock(r) {
+  if (state.stock === "all") return true;
+  if (state.stock === "plots") return (r.plots_unsold || 0) > 0;
+  return r.stock === state.stock;
+}
+
+function visible(opts = {}) {
+  const q = state.q.trim().toLowerCase();
+  return data.filter((r) => {
+    if (!matchesStock(r)) return false;
+    if (!state.showDup && r.duplicate) return false;
+    if (!state.includeInconsistent && isInconsistent(r)) return false;
+    if (!opts.ignoreArea && state.area && r.area !== state.area) return false;
+    if (!opts.ignoreHorizon && !inHandoverWindow(r)) return false;
+    if (!q) return true;
+    return [r.name, r.promoter, r.location, r.area, r.reg, r.district].join(" ").toLowerCase().includes(q);
+  });
+}
+
+function quarterRank(q) {
+  const order = { "Jan–Mar": 1, "Apr–Jun": 2, "Jul–Sep": 3, "Oct–Dec": 4 };
+  const m = (q || "").match(/(Jan–Mar|Apr–Jun|Jul–Sep|Oct–Dec) (\d{4})/);
+  if (!m) return 0;
+  return Number(m[2]) * 10 + order[m[1]];
+}
+
+function sortValue(r) {
+  if (state.sort === "name") return r.name.toLowerCase();
+  if (state.sort === "sold") return (state.stock === "plots" ? r.plots_sold : r.sold) ?? -1;
+  if (state.sort === "total") return (state.stock === "plots" ? r.plots : (r.total ?? r.registered_units)) ?? -1;
+  if (state.sort === "plots") return r.plots_unsold ?? -1;
+  if (state.sort === "quarter") return quarterRank(r.quarter);
+  if (state.sort === "handover") return handoverRank(r);
+  if (state.sort === "builder") return r.builder_n || 0;
+  if (state.sort === "popularity") {
+    if (r.popularity == null) return state.dir === "desc" ? -1 : 101;
+    return r.popularity;
+  }
+  if (state.sort === "completion") {
+    if (r.completion == null) return state.dir === "desc" ? -1 : 101;
+    return r.completion;
+  }
+  if (state.sort === "money") {
+    const rank = { red: 3, yellow: 2, green: 1 };
+    if (!r.money || !rank[r.money.level]) return state.dir === "desc" ? 0 : 4;
+    return rank[r.money.level];
+  }
+  if (state.sort === "certs") {
+    const count = certCount(r);
+    if (count == null) return state.dir === "desc" ? -1 : 6;
+    return count;
+  }
+  if (state.sort === "approvals") {
+    const count = approvalCount(r);
+    if (count == null) return state.dir === "desc" ? -1 : 7;
+    return count;
+  }
+  if (state.stock === "plots") return r.plots_unsold ?? -1;
+  if (state.stock === "registered") return r.registered_units ?? -1;
+  return r.unsold ?? r.plots_unsold ?? r.registered_units ?? -1;
+}
+
+function sorted(rows) {
+  const dir = state.dir === "asc" ? 1 : -1;
+  return rows.slice().sort((a, b) => {
+    const av = sortValue(a);
+    const bv = sortValue(b);
+    if (typeof av === "string") return av.localeCompare(bv) * dir;
+    return (av - bv) * dir;
+  });
+}
+
+function sum(rows, key) {
+  return rows.reduce((s, r) => s + (Number(r[key]) || 0), 0);
+}
+
+function renderHero(rows) {
+  const hero = document.getElementById("hero");
+  let stats;
+  if (state.stock === "plots") {
+    stats = [
+      [fmt(sum(rows, "plots_unsold")), "Unsold plots", "rust"],
+      [fmt(sum(rows, "plots")), "Plots on file", ""],
+      [fmt(sum(rows, "plots_sold")), "Plots reported sold", "pine"],
+      [fmt(rows.length), "Projects", ""],
+    ];
+  } else if (state.stock === "registered") {
+    const withUnits = rows.filter((r) => r.registered_units);
+    stats = [
+      [fmt(sum(withUnits, "registered_units")), "Flats on the registration form", ""],
+      [fmt(withUnits.length), "Projects with a unit count", ""],
+      [fmt(rows.length - withUnits.length), "Forms with no unit count", ""],
+      [fmt(rows.length), "Projects with no sales return", ""],
+    ];
+  } else if (state.stock === "uncounted") {
+    stats = [
+      [fmt(rows.length), "Projects with no public unit count", ""],
+      ["—", "Unsold", ""],
+      ["—", "Sold", ""],
+      ["—", "Total", ""],
+    ];
+  } else {
+    const flats = rows.filter((r) => r.unsold !== null && r.unsold !== undefined);
+    stats = [
+      [fmt(sum(flats, "unsold")), "Unsold flats", "rust"],
+      [fmt(sum(flats, "total")), "Flats on file", ""],
+      [fmt(sum(flats, "sold")), "Flats reported sold", "pine"],
+      [fmt(flats.length), "Projects", ""],
+    ];
+  }
+  hero.innerHTML = stats.map(([value, label, tone]) =>
+    `<div class="stat"><span class="value ${tone}">${value}</span><span class="label">${label}</span></div>`
+  ).join("");
+}
+
+function renderHorizon() {
+  const host = document.getElementById("horizon");
+  const saved = state.horizon;
+  host.innerHTML = HORIZONS.map(([id, label]) => {
+    state.horizon = id;
+    const n = visible({ ignoreArea: true }).length;
+    const on = saved === id;
+    return `<button type="button" role="tab" data-horizon="${id}" aria-selected="${on}"><span>${label}</span><span class="count">${n.toLocaleString("en-IN")}</span></button>`;
+  }).join("");
+  state.horizon = saved;
+}
+
+function renderFilters() {
+  const host = document.getElementById("filters");
+  host.innerHTML = FILTERS.map(([id, label]) => {
+    const saved = state.stock;
+    state.stock = id;
+    const n = visible({ ignoreArea: true }).length;
+    state.stock = saved;
+    const on = state.stock === id;
+    return `<button type="button" role="tab" data-stock="${id}" aria-selected="${on}"><span>${label}</span><span class="count">${n.toLocaleString("en-IN")}</span></button>`;
+  }).join("");
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function handoverParts(r) {
+  if (!r.handover) return null;
+  const [dd, mm, yyyy] = r.handover.split("-").map(Number);
+  if (!yyyy || !mm) return null;
+  const label = `${MONTHS[mm - 1]} ${yyyy}`;
+  const past = new Date(yyyy, mm - 1, dd) < new Date(2026, 11, 1);
+  return { label, past };
+}
+
+function inHandoverWindow(r) {
+  if (!state.horizon) return true;
+  if (!r.handover) return false;
+  const [dd, mm, yyyy] = r.handover.split("-").map(Number);
+  if (!yyyy || !mm) return false;
+  const when = new Date(yyyy, mm - 1, dd);
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(start);
+  end.setMonth(end.getMonth() + Number(state.horizon));
+  return when >= start && when <= end;
+}
+
+function handoverRank(r) {
+  if (!r.handover) return 0;
+  const [dd, mm, yyyy] = r.handover.split("-").map(Number);
+  if (!yyyy || !mm) return 0;
+  return yyyy * 10000 + mm * 100 + dd;
+}
+
+function handoverLine(r) {
+  const when = handoverParts(r);
+  if (!when) return "Not ready · no handover date on the form";
+  return when.past ? `Not ready · filed ${when.label} has passed` : `Not ready · handover filed ${when.label}`;
+}
+
+function handoverNote(r) {
+  const when = handoverParts(r);
+  const base = "The register has no completion or occupancy certificate, so this is not ready to move.";
+  if (!when) return `No likely completion date is on the registration form. ${base}`;
+  if (when.past) return `The promoter filed ${when.label}, and that date has passed. ${base}`;
+  return `The promoter filed ${when.label} as the likely completion. ${base}`;
+}
+
+function popularityNote(r) {
+  const when = handoverParts(r);
+  if (r.popularity == null && r.unsold === 0) {
+    return "No popularity score. Nothing is left unsold, so it is out of stock and left out of the ranking.";
+  }
+  if (r.popularity == null && when && when.past) {
+    return "No popularity score. The filed handover is before this month, so it is left out of the ranking.";
+  }
+  if (r.popularity == null) return "No popularity score. This filing has no unit total, no handover date, or sales that do not add up.";
+  return `Popularity ${r.popularity} of 100. Among projects handing over this month or later, 100 is the most popular and 0 is the least.`;
+}
+
+function builderLine(r) {
+  if (!r.builder_n) return "";
+  const projects = r.builder_n === 1 ? "1 project" : `${r.builder_n.toLocaleString("en-IN")} projects`;
+  const occ = r.builder_oc
+    ? `${r.builder_oc.toLocaleString("en-IN")} with an occupancy certificate`
+    : "none with an occupancy certificate";
+  return `${projects} on the register, ${occ}`;
+}
+
+function hasBuyer(r) {
+  return Object.prototype.hasOwnProperty.call(r, "nocs");
+}
+
+function moneyTag(money) {
+  if (!money) return "";
+  if (money.level === "red") return "Little spent";
+  if (money.level === "yellow") return "Partly spent";
+  if (money.level === "green" && money.collected < 1 && money.spent < 1) return "Little collected";
+  if (money.level === "green" && money.collected < 1) return "Spent";
+  if (money.level === "green") return "Mostly spent";
+  return "";
+}
+
+function certParts(r) {
+  if (!hasBuyer(r) || !r.certs) return null;
+  const readable = {
+    architect: r.completion != null,
+    engineer: r.infra_pct != null,
+    encumbrance: r.land === "free" || r.land === "charged",
+    litigation: r.cases === "none" || r.cases === "pending",
+    jamabandi: true,
+  };
+  const labels = {
+    architect: "architect’s letter",
+    engineer: "engineer’s letter",
+    encumbrance: "non-encumbrance certificate",
+    litigation: "no-litigation certificate",
+    jamabandi: "jamabandi",
+  };
+  return Object.keys(labels).map((key) => {
+    const uploaded = !!r.certs[key];
+    const counted = uploaded && readable[key];
+    const reason = !uploaded ? "not uploaded" : counted ? "" : "could not be read";
+    return { label: labels[key], counted, reason };
+  });
+}
+
+function certCount(r) {
+  const parts = certParts(r);
+  if (!parts) return null;
+  return parts.filter((part) => part.counted).length;
+}
+
+function approvalCount(r) {
+  if (!hasBuyer(r) || !Array.isArray(r.nocs)) return null;
+  return r.nocs.filter((item) => item.status === "Yes").length;
+}
+
+function buyerLine(r) {
+  if (!hasBuyer(r)) return `<span class="buyer-line">Not read yet</span>`;
+  const built = r.completion == null ? "Built —" : `Built ${r.completion}%`;
+  const word = r.money ? moneyTag(r.money) : "Money —";
+  const certs = certCount(r);
+  const approvals = approvalCount(r);
+  return `<span class="buyer-line"><span class="money ${r.money ? r.money.level : ""}">${escapeHtml(built)} · ${escapeHtml(word)}</span> <span class="buyer-counts">Certs ${certs}/5 · Approvals ${approvals}/6</span></span>`;
+}
+
+function certSentence(r) {
+  const parts = certParts(r) || [];
+  const counted = parts.filter((part) => part.counted).map((part) => part.label);
+  const gaps = parts.filter((part) => !part.counted).map((part) => `${part.label} ${part.reason}`);
+  if (!counted.length) return `None of the five certificates counted. ${gaps.join("; ")}.`;
+  const held = `Counted: ${counted.join(", ")}.`;
+  return gaps.length ? `${held} Not counted: ${gaps.join("; ")}.` : held;
+}
+
+function landSentence(r) {
+  const land = !(r.certs && r.certs.encumbrance)
+    ? "There is no non-encumbrance certificate"
+    : r.land === "free"
+      ? "The non-encumbrance certificate says the land is free of encumbrances"
+      : r.land === "charged"
+        ? "The non-encumbrance certificate records a charge"
+        : r.land === "unreadable"
+          ? "The non-encumbrance certificate could not be read"
+          : "The non-encumbrance certificate could not be read";
+  const cases = !(r.certs && r.certs.litigation)
+    ? "the no-litigation certificate was not uploaded"
+    : r.cases === "none"
+      ? "the no-litigation certificate says no case is pending"
+      : r.cases === "pending"
+        ? "the no-litigation certificate says a case is pending"
+        : "the no-litigation certificate could not be read";
+  const both = r.land === "free" && r.cases === "none"
+    ? "On these two letters the land is described as completely free. "
+    : "These two letters do not both say the land is completely free. ";
+  const dates = [];
+  if (r.land_as_of) dates.push(`non-encumbrance ${r.land_as_of}`);
+  if (r.cases_as_of) dates.push(`litigation search to ${r.cases_as_of}`);
+  const notes = [r.land_note, r.cases_note].filter(Boolean).join(" ");
+  return `${both}${land}, and ${cases}.${dates.length ? ` Dates: ${dates.join("; ")}.` : ""}${notes ? ` ${notes}` : ""}`;
+}
+
+function buyerDetail(r) {
+  if (!hasBuyer(r)) {
+    return `<p class="sub">This filing has not been read for completion, money, or certificates yet.</p>`;
+  }
+  const built = r.completion == null
+    ? "No readable completion percent on the architect’s letter."
+    : `Architect’s letter: ${r.completion}% complete${r.completion_as_of ? `, as of ${r.completion_as_of}` : ""}.`;
+  const infra = r.infra_pct == null
+    ? "No readable infrastructure percent on the engineer’s letter."
+    : `Engineer’s letter: infrastructure ${r.infra_pct}%${r.infra_as_of ? `, as of ${r.infra_as_of}` : ""}.`;
+  const money = r.money
+    ? `<p class="money ${r.money.level}">${escapeHtml(moneyTag(r.money))}. ${escapeHtml(r.money.note)}${r.money.as_of ? ` Quarter ending ${escapeHtml(r.money.as_of)}.` : ""}</p>`
+    : `<p>No quarterly cash figures.</p>`;
+  const nocs = (r.nocs || []).map((item) => {
+    const tone = item.status === "Yes" ? "yes" : item.status === "No" ? "no" : "";
+    return `<li>${escapeHtml(item.name)} <strong class="${tone}">${escapeHtml(item.status)}</strong></li>`;
+  }).join("");
+  const units = (r.units || []).map((unit) => {
+    const bhk = unit.bhk ? `${unit.bhk} BHK` : (unit.label || "Unit");
+    const carpet = unit.carpet == null ? "carpet area not stated" : `${unit.carpet} sq m carpet`;
+    const towers = unit.towers == null ? "" : `, ${unit.towers} tower${Number(unit.towers) === 1 ? "" : "s"}`;
+    return `<li>${escapeHtml(`${bhk}, ${carpet}, ${fmt(unit.count)} units${towers}`)}</li>`;
+  }).join("");
+  return `<p>${escapeHtml(built)} ${escapeHtml(infra)}</p>
+    ${money}
+    <p class="buyer-label">Approvals</p>
+    <ul class="nocs">${nocs}</ul>
+    <p>${escapeHtml(landSentence(r))}</p>
+    <p>${escapeHtml(certSentence(r))}</p>
+    <p class="buyer-label">What is for sale</p>
+    ${units ? `<ul class="units">${units}</ul>` : `<p>No BHK or carpet area on the form.</p>`}`;
+}
+
+function detail(r) {
+  const bits = [];
+  if (r.duplicate) bits.push(`<p class="flag">${escapeHtml(r.duplicate)}</p>`);
+  if (r.flag) bits.push(`<p class="flag">${escapeHtml(r.flag)}</p>`);
+  const links = [];
+  if (r.quarter_url) links.push(`<a href="${r.quarter_url}" target="_blank" rel="noopener">Quarterly progress</a>`);
+  if (r.form_url) links.push(`<a href="${r.form_url}" target="_blank" rel="noopener">Registration form</a>`);
+  const mapQuery = encodeURIComponent(`${r.location}, Guwahati, Assam`);
+  links.push(`<a href="https://www.google.com/maps/search/?api=1&query=${mapQuery}" target="_blank" rel="noopener">This address on Google Maps</a>`);
+  const mix = r.sold_by_type || r.mix;
+  return `<tr class="detail"><td colspan="13"><div class="detail-grid">
+    <div>
+      <p><strong>${escapeHtml(r.promoter || "Promoter not named")}</strong></p>
+      <p>${escapeHtml(r.reg)}</p>
+      <p>${escapeHtml(r.district)} · registered ${escapeHtml(r.approved || "—")} · registration runs to ${escapeHtml(r.expiry || "—")}</p>
+      <p>${builderLine(r) ? escapeHtml(builderLine(r)) + "." : ""}</p>
+      <p>${links.join(" · ") || "No public document link"}</p>
+    </div>
+    <div>
+      <p class="${handoverParts(r) && handoverParts(r).past ? "handover late" : "handover"}">${escapeHtml(handoverNote(r))}</p>
+      <p>${escapeHtml(popularityNote(r))}</p>
+      ${bits.join("")}
+      ${mix ? `<p>Sales by type: ${escapeHtml(mix)}</p>` : ""}
+      ${r.registered_units ? `<p>Flats listed at registration: ${fmt(r.registered_units)}</p>` : ""}
+      ${r.plots ? `<p>Plots: ${fmt(r.plots_unsold)} unsold of ${fmt(r.plots)} (${fmt(r.plots_sold)} sold)</p>` : ""}
+      <p class="sub">${escapeHtml(r.source)}</p>
+    </div>
+    <div class="buyer-span">${buyerDetail(r)}</div>
+  </div></td></tr>`;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function renderRows(rows) {
+  const body = document.getElementById("rows");
+  const empty = document.getElementById("empty");
+  empty.hidden = rows.length > 0;
+  body.innerHTML = rows.map((r) => {
+    const plotsView = state.stock === "plots";
+    const unsoldLabel = plotsView
+      ? fmt(r.plots_unsold)
+      : (r.unsold === null || r.unsold === undefined ? fmt(r.registered_units) : fmt(r.unsold));
+    const soldLabel = plotsView ? fmt(r.plots_sold) : fmt(r.sold);
+    const totalLabel = plotsView ? fmt(r.plots) : fmt(r.total ?? (r.stock === "registered" ? r.registered_units : null));
+    const marks = [
+      isInconsistent(r) ? `<span class="mark">Inconsistent filing</span>` : "",
+      r.flag && !isInconsistent(r) ? `<span class="mark">Plot figure is the site area</span>` : "",
+      r.duplicate ? `<span class="mark">Duplicate registration</span>` : "",
+    ].join("");
+    const open = state.open === r.reg;
+    const extra = plotsView && r.unsold !== null && r.unsold !== undefined
+      ? `<span class="sub">${fmt(r.unsold)} flats still unsold</span>`
+      : !plotsView && r.plots_unsold
+        ? `<span class="sub">${fmt(r.plots_unsold)} plots still unsold</span>`
+        : "";
+    const place = r.area
+      ? `<span class="area-name">${escapeHtml(r.area)}</span><span class="sub">${escapeHtml(r.location)}</span>${extra}`
+      : `${escapeHtml(r.location)}${extra}`;
+    const when = handoverParts(r);
+    const popularityCell = r.popularity == null ? "—" : fmt(r.popularity);
+    const handoverCell = when
+      ? `${when.label}${when.past ? `<span class="sub">Passed, no certificate</span>` : ""}`
+      : "—";
+    const builtCell = r.completion == null ? "—" : `${fmt(r.completion)}%`;
+    const moneyCell = r.money && moneyTag(r.money)
+      ? `<td class="money ${r.money.level}">${moneyTag(r.money)}</td>`
+      : `<td class="money">—</td>`;
+    const certs = certCount(r);
+    const approvals = approvalCount(r);
+    const certGaps = (certParts(r) || []).filter((part) => !part.counted).map((part) => `${part.label} ${part.reason}`);
+    const certCell = certs == null
+      ? `<td class="num">—</td>`
+      : `<td class="num${certs < 5 ? " gap" : ""}" title="${escapeHtml(certGaps.join("; "))}">${certs}/5</td>`;
+    const approvalCell = approvals == null ? "—" : `${approvals}/6`;
+    const builderCell = r.builder_n
+      ? `${fmt(r.builder_n)}${r.builder_oc ? `<span class="sub">${fmt(r.builder_oc)} with a certificate</span>` : ""}`
+      : "—";
+    return `<tr class="project${open ? " open" : ""}" data-reg="${escapeHtml(r.reg)}" role="button" tabindex="0" aria-expanded="${open}">
+      <td><span class="name">${escapeHtml(r.name)}</span><span class="promoter">${escapeHtml(r.promoter || "")}</span>${buyerLine(r)}${marks}</td>
+      <td class="num unsold">${unsoldLabel}</td>
+      <td class="num">${popularityCell}</td>
+      <td class="${when && when.past ? "late" : ""}">${handoverCell}</td>
+      <td class="num">${builtCell}</td>
+      ${moneyCell}
+      ${certCell}
+      <td class="num">${approvalCell}</td>
+      <td class="num">${builderCell}</td>
+      <td class="num">${soldLabel}</td>
+      <td class="num">${totalLabel}</td>
+      <td>${escapeHtml(r.quarter || "—")}</td>
+      <td class="place">${place}</td>
+    </tr>${open ? detail(r) : ""}`;
+  }).join("");
+}
+
+function weight(r) {
+  if (state.stock === "plots") return r.plots_unsold || 0;
+  if (state.stock === "registered") return r.registered_units || 0;
+  if (state.stock === "uncounted") return 1;
+  if (r.unsold !== null && r.unsold !== undefined) return r.unsold;
+  return r.registered_units || r.plots_unsold || 0;
+}
+
+function metricNoun() {
+  if (state.stock === "plots") return "unsold plots";
+  if (state.stock === "registered") return "flats on the form";
+  if (state.stock === "uncounted") return "projects";
+  return "unsold flats";
+}
+
+function shade(t) {
+  const from = [243, 226, 196];
+  const to = [143, 45, 22];
+  const rgb = from.map((v, i) => Math.round(v + (to[i] - v) * t));
+  return `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
+}
+
+let map;
+let layer;
+let fittedFor = "";
+
+function highlightedArea() {
+  if (state.open) {
+    const row = data.find((r) => r.reg === state.open);
+    if (row && row.area) return row.area;
+  }
+  return state.area;
+}
+
+function selectArea(name) {
+  state.area = state.area === name ? null : name;
+  state.open = null;
+  render();
+  if (state.area) document.getElementById("list-head").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function updateMap(rows) {
+  const noun = metricNoun();
+  const located = rows.filter((r) => r.area && r.lat != null && r.lng != null);
+  const note = document.getElementById("map-note");
+  const localities = new Set(located.map((r) => r.area));
+  const unnamed = rows.filter((r) => !r.area).length;
+  note.textContent = localities.size
+    ? `${localities.size.toLocaleString("en-IN")} localities on the map, coloured by ${noun}. Click a circle to list the projects filed there.${unnamed ? ` ${unnamed.toLocaleString("en-IN")} filings name a house or a street and stay in the list below.` : ""}`
+    : "Localities from the RERA addresses are not on the map yet.";
+
+  const stray = new Map();
+  rows.forEach((r) => {
+    if (!r.area || r.lat != null) return;
+    stray.set(r.area, (stray.get(r.area) || 0) + 1);
+  });
+  document.getElementById("unplaced").innerHTML = [...stray.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, n]) => `<button type="button" data-area="${escapeHtml(name)}" aria-pressed="${state.area === name}">${escapeHtml(name)} <span class="count">${n}</span></button>`)
+    .join("");
+
+  const host = document.getElementById("map");
+  if (!window.L) {
+    host.textContent = "The map could not be loaded.";
+    return;
+  }
+  if (!map) {
+    map = L.map(host, { scrollWheelZoom: false });
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap",
+      maxZoom: 18,
+    }).addTo(map);
+    map.setView([26.15, 91.75], 12);
+    layer = L.layerGroup().addTo(map);
+    map.on("click", () => {
+      if (!state.area) return;
+      state.area = null;
+      render();
+    });
+  }
+  layer.clearLayers();
+  const grouped = new Map();
+  located.forEach((r) => {
+    if (!grouped.has(r.area)) grouped.set(r.area, []);
+    grouped.get(r.area).push(r);
+  });
+  const bubbles = [...grouped.entries()].map(([name, projects]) => ({
+    name,
+    projects,
+    value: projects.reduce((sum, r) => sum + weight(r), 0),
+    lat: projects[0].lat,
+    lng: projects[0].lng,
+  }));
+  const max = Math.max(1, ...bubbles.map((g) => g.value));
+  const bounds = [];
+  bubbles.forEach((g) => {
+    const t = Math.sqrt(g.value / max);
+    const selected = highlightedArea() === g.name;
+    const marker = L.circleMarker([g.lat, g.lng], {
+      radius: 12 + 18 * t,
+      color: selected ? "#1c1914" : "#5e584e",
+      weight: selected ? 3 : 1,
+      fillColor: g.value ? shade(t) : "#1d5c45",
+      fillOpacity: selected ? 0.92 : 0.28,
+      opacity: selected ? 1 : 0.45,
+    });
+    const projectsWord = g.projects.length === 1 ? "project" : "projects";
+    marker.bindTooltip(`${g.name} · ${fmt(g.value)} ${noun} · ${g.projects.length} ${projectsWord}`, { direction: "top" });
+    marker.on("click", (event) => {
+      L.DomEvent.stopPropagation(event);
+      selectArea(g.name);
+    });
+    marker.addTo(layer);
+    if (selected) marker.bringToFront();
+    bounds.push([g.lat, g.lng]);
+  });
+  const fitKey = `${state.stock}|${state.q}|${state.horizon}|${bounds.length}`;
+  if (bounds.length && fittedFor !== fitKey) {
+    map.fitBounds(bounds, { padding: [28, 28], maxZoom: 13 });
+    fittedFor = fitKey;
+  }
+}
+
+function renderListHead() {
+  const head = document.getElementById("list-head");
+  if (!state.area) {
+    head.hidden = true;
+    head.innerHTML = "";
+    return;
+  }
+  head.hidden = false;
+  head.innerHTML = `<span>${escapeHtml(state.area)}</span><button type="button" id="clear-area">Show every locality</button>`;
+}
+
+function renderReadProgress() {
+  const el = document.getElementById("read-progress");
+  const read = data.filter(hasBuyer).length;
+  el.textContent = read
+    ? `${read.toLocaleString("en-IN")} of ${data.length.toLocaleString("en-IN")} filings have buyer details so far. A dash means that project is still waiting.`
+    : "Buyer details appear as each filing is read. A dash means that project is still waiting.";
+}
+
+function render() {
+  const y = window.scrollY;
+  const rows = sorted(visible());
+  renderHero(rows);
+  renderFilters();
+  renderHorizon();
+  updateMap(visible({ ignoreArea: true }));
+  renderListHead();
+  renderReadProgress();
+  const heads = state.stock === "plots"
+    ? { unsold: "Unsold plots", sold: "Plots sold", total: "Plots", plots: "Flats left" }
+    : state.stock === "registered"
+      ? { unsold: "Listed", sold: "Sold", total: "Total", plots: "Plots left" }
+      : { unsold: "Unsold", sold: "Sold", total: "Total", plots: "Plots left" };
+  document.querySelectorAll("th[data-sort]").forEach((th) => {
+    if (heads[th.dataset.sort]) th.firstChild.textContent = heads[th.dataset.sort];
+    th.setAttribute("aria-sort", th.dataset.sort === state.sort ? (state.dir === "asc" ? "ascending" : "descending") : "none");
+  });
+  renderRows(rows);
+  window.scrollTo(0, y);
+}
+
+document.getElementById("filters").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-stock]");
+  if (!btn) return;
+  state.stock = btn.dataset.stock;
+  state.open = null;
+  state.area = null;
+  if (!state.horizon) {
+    state.sort = "unsold";
+    state.dir = "desc";
+  }
+  render();
+});
+
+document.getElementById("horizon").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-horizon]");
+  if (!btn) return;
+  state.horizon = btn.dataset.horizon;
+  state.open = null;
+  if (state.horizon) {
+    state.sort = "handover";
+    state.dir = "asc";
+  } else {
+    state.sort = "unsold";
+    state.dir = "desc";
+  }
+  render();
+});
+
+document.getElementById("q").addEventListener("input", (e) => {
+  state.q = e.target.value;
+  state.open = null;
+  render();
+});
+
+document.getElementById("include-inconsistent").addEventListener("change", (e) => {
+  state.includeInconsistent = e.target.checked;
+  render();
+});
+
+document.getElementById("dups").addEventListener("change", (e) => {
+  state.showDup = e.target.checked;
+  render();
+});
+
+document.querySelector("thead").addEventListener("click", (e) => {
+  const th = e.target.closest("th[data-sort]");
+  if (!th) return;
+  if (state.sort === th.dataset.sort) state.dir = state.dir === "asc" ? "desc" : "asc";
+  else {
+    state.sort = th.dataset.sort;
+    state.dir = state.sort === "name" ? "asc" : "desc";
+  }
+  render();
+});
+
+function toggleRow(tr) {
+  state.open = state.open === tr.dataset.reg ? null : tr.dataset.reg;
+  render();
+}
+
+document.getElementById("rows").addEventListener("click", (e) => {
+  if (e.target.closest("a")) return;
+  const tr = e.target.closest("tr.project");
+  if (tr) toggleRow(tr);
+});
+
+document.getElementById("unplaced").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-area]");
+  if (btn) selectArea(btn.dataset.area);
+});
+
+document.getElementById("list-head").addEventListener("click", (e) => {
+  if (e.target.id === "clear-area") selectArea(state.area);
+});
+
+document.getElementById("rows").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  const tr = e.target.closest("tr.project");
+  if (!tr) return;
+  e.preventDefault();
+  toggleRow(tr);
+});
+
+async function refreshInventory() {
+  try {
+    const res = await fetch(`inventory.js?live=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) return;
+    const text = await res.text();
+    const start = text.indexOf("[");
+    const end = text.lastIndexOf("]");
+    if (start < 0 || end <= start) return;
+    const next = JSON.parse(text.slice(start, end + 1));
+    if (!Array.isArray(next) || !next.length) return;
+    const sig = (rows) => rows.map((r) => `${r.reg}|${r.completion ?? ""}|${r.infra_pct ?? ""}|${r.land ?? ""}|${r.cases ?? ""}|${r.money ? r.money.level : ""}|${(r.missing || []).length}`).join("\n");
+    if (sig(next) === sig(data)) return;
+    data.splice(0, data.length, ...next);
+    render();
+  } catch (err) {
+    // The file is rewritten as each project finishes, so a fetch can land mid-write.
+  }
+}
+
+render();
+setInterval(refreshInventory, 5000);
