@@ -19,6 +19,8 @@ const state = {
   open: null,
   area: null,
   horizon: "",
+  bhk: "",
+  sqft: "",
 };
 
 const HORIZONS = [
@@ -27,6 +29,26 @@ const HORIZONS = [
   ["6", "Next 6 months"],
   ["12", "Next 1 year"],
 ];
+
+const BHKS = [
+  ["", "Any"],
+  ["1", "1 BHK"],
+  ["2", "2 BHK"],
+  ["3", "3 BHK"],
+  ["4", "4 BHK"],
+  ["5", "5+ BHK"],
+];
+
+const SIZES = [
+  ["", "Any size"],
+  ["600", "Under 600"],
+  ["900", "600–900"],
+  ["1200", "900–1,200"],
+  ["1800", "1,200–1,800"],
+  ["1800+", "1,800+"],
+];
+
+const SQFT_PER_SQM = 10.7639104167;
 
 const fmt = (n) => (n === null || n === undefined || n === "" ? "—" : Number(n).toLocaleString("en-IN"));
 
@@ -48,6 +70,7 @@ function visible(opts = {}) {
     if (!state.includeInconsistent && isInconsistent(r)) return false;
     if (!opts.ignoreArea && state.area && r.area !== state.area) return false;
     if (!opts.ignoreHorizon && !inHandoverWindow(r)) return false;
+    if (!matchesHome(r)) return false;
     if (!q) return true;
     return [r.name, r.promoter, r.location, r.area, r.reg, r.district].join(" ").toLowerCase().includes(q);
   });
@@ -147,6 +170,53 @@ function renderHero(rows) {
   hero.innerHTML = stats.map(([value, label, tone]) =>
     `<div class="stat"><span class="value ${tone}">${value}</span><span class="label">${label}</span></div>`
   ).join("");
+}
+
+function bedroomCount(unit) {
+  const n = Number(unit.bhk);
+  if (!Number.isFinite(n) || n < 1 || n > 12) return null;
+  if (Math.abs(n * 2 - Math.round(n * 2)) > 0.05) return null;
+  return Math.floor(n);
+}
+
+function carpetSqft(unit) {
+  const n = Number(unit.carpet);
+  if (!Number.isFinite(n)) return null;
+  return n * SQFT_PER_SQM;
+}
+
+function sizeMatches(sqft, id) {
+  if (!id) return true;
+  if (sqft == null) return false;
+  if (id === "600") return sqft < 600;
+  if (id === "900") return sqft >= 600 && sqft < 900;
+  if (id === "1200") return sqft >= 900 && sqft < 1200;
+  if (id === "1800") return sqft >= 1200 && sqft < 1800;
+  return sqft >= 1800;
+}
+
+function matchesHome(r) {
+  if (!state.bhk && !state.sqft) return true;
+  return (r.units || []).some((unit) => {
+    if (state.bhk) {
+      const beds = bedroomCount(unit);
+      if (beds == null) return false;
+      if ((beds >= 5 ? "5" : String(beds)) !== state.bhk) return false;
+    }
+    return sizeMatches(carpetSqft(unit), state.sqft);
+  });
+}
+
+function renderChoice(hostId, options, key, attr) {
+  const host = document.getElementById(hostId);
+  const saved = state[key];
+  host.innerHTML = options.map(([id, label]) => {
+    state[key] = id;
+    const n = visible({ ignoreArea: true }).length;
+    const on = saved === id;
+    return `<button type="button" role="tab" data-${attr}="${id}" aria-selected="${on}"><span>${label}</span><span class="count">${n.toLocaleString("en-IN")}</span></button>`;
+  }).join("");
+  state[key] = saved;
 }
 
 function renderHorizon() {
@@ -595,7 +665,7 @@ function updateMap(rows) {
     if (selected) marker.bringToFront();
     bounds.push([g.lat, g.lng]);
   });
-  const fitKey = `${state.stock}|${state.q}|${state.horizon}|${bounds.length}`;
+  const fitKey = `${state.stock}|${state.q}|${state.horizon}|${state.bhk}|${state.sqft}|${bounds.length}`;
   if (bounds.length && fittedFor !== fitKey) {
     map.fitBounds(bounds, { padding: [28, 28], maxZoom: 13 });
     fittedFor = fitKey;
@@ -627,6 +697,8 @@ function render() {
   renderHero(rows);
   renderFilters();
   renderHorizon();
+  renderChoice("bhks", BHKS, "bhk", "bhk");
+  renderChoice("sqft", SIZES, "sqft", "sqft");
   updateMap(visible({ ignoreArea: true }));
   renderListHead();
   renderReadProgress();
@@ -655,6 +727,19 @@ document.getElementById("filters").addEventListener("click", (e) => {
   }
   render();
 });
+
+function choose(hostId, attr, key) {
+  document.getElementById(hostId).addEventListener("click", (e) => {
+    const btn = e.target.closest(`button[data-${attr}]`);
+    if (!btn) return;
+    state[key] = btn.getAttribute(`data-${attr}`);
+    state.open = null;
+    render();
+  });
+}
+
+choose("bhks", "bhk", "bhk");
+choose("sqft", "sqft", "sqft");
 
 document.getElementById("horizon").addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-horizon]");
