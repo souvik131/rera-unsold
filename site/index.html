@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=32">
+  <link rel="stylesheet" href="styles.css?v=33">
   <script>
     (function () {
       var c = localStorage.getItem("parramato-theme") || "system";
@@ -51,7 +51,7 @@
   <header class="mast">
     <p class="kicker">Assam Real Estate Regulatory Authority · read 1 December 2026</p>
     <h1>Unsold inventory in Guwahati</h1>
-    <p class="lede">Ongoing projects in Kamrup Metro and North Guwahati with no completion or occupancy certificate. Unsold flats are the units on the quarterly progress report, minus what the promoter reported sold. The map is Google Maps. A pin is the address on the filing when it can be placed, and otherwise the locality.</p>
+    <p class="lede">Ongoing projects in Kamrup Metro and North Guwahati with no completion or occupancy certificate. Unsold flats are the units on the quarterly progress report, minus what the promoter reported sold. The map is Google Maps. A pin is the address on the filing when it can be placed, and otherwise the locality. Location is 0 to 100 from how close that pin is to a hospital, a school, a supermarket, a gym, a railway station, the airport, and the centre of Guwahati.</p>
   </header>
 
   <main>
@@ -104,6 +104,7 @@
             <th data-sort="unsold" class="num">Unsold</th>
             <th data-sort="popularity" class="num" title="100 is the most popular and 0 the least, among projects that still have units left and hand over this month or later. 67 and above is green, 34 to 66 is yellow, 33 and below is red.">Popular</th>
             <th data-sort="risk" class="num" title="0 is the least risk and 100 is the most. A charge on the land, a pending case, or buyers' money unspent on a building that is behind its date score highest. 0 to 33 is green, 34 to 66 is yellow, 67 to 100 is red. A blank means the land letter or the litigation letter was not read, or the filing cannot be trusted.">Risk</th>
+            <th data-sort="location" class="num" title="100 is closest to a hospital, a school, a supermarket, a gym, a railway station, the airport, and the centre of Guwahati. Each distance is scored and the seven scores are averaged. 67 and above is green, 34 to 66 is yellow, 33 and below is red. A blank means the filing has no point on the map.">Location</th>
             <th data-sort="handover">Handover</th>
             <th data-sort="completion" class="num" title="Latest percent on the architect's letter">Built</th>
             <th data-sort="money" title="How much of the buyers' money is recorded as spent on the building">Money</th>
@@ -124,7 +125,7 @@
   <script src="maps-key.js"></script>
   <script src="inventory.js?v=12"></script>
   <script src="theme.js?v=2"></script>
-  <script src="app.js?v=36"></script>
+  <script src="app.js?v=37"></script>
   <script>
     fetch("/api/me").then(function (res) {
       return res.ok ? res.json() : null;

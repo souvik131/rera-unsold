@@ -102,6 +102,11 @@ function sortValue(r) {
     if (!risk) return state.dir === "desc" ? -1 : 101;
     return risk.score;
   }
+  if (state.sort === "location") {
+    const location = locationScore(r);
+    if (!location) return state.dir === "desc" ? -1 : 101;
+    return location.score;
+  }
   if (state.sort === "completion") {
     if (r.completion == null) return state.dir === "desc" ? -1 : 101;
     return r.completion;
@@ -376,6 +381,112 @@ function riskNote(r) {
   return `Risk ${score} of 100. 0 is the least risk and 100 is the most. ${reasons.join(". ")}.`;
 }
 
+const PLACE_CAPS = {
+  hospital: 6,
+  school: 4,
+  supermarket: 3,
+  gym: 4,
+  station: 12,
+  airport: 40,
+  center: 15,
+};
+
+const PLACE_LABELS = {
+  hospital: "Hospital",
+  school: "School",
+  supermarket: "Supermarket",
+  gym: "Gym",
+  station: "Railway station",
+  airport: "Airport",
+  center: "Guwahati centre",
+};
+
+let placesData = null;
+let placesPromise = null;
+let geocodes = {};
+
+function loadPlaces() {
+  if (!placesPromise) {
+    placesPromise = fetch("places.json", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null)
+      .then((payload) => {
+        placesData = payload && payload.center && payload.places ? payload : null;
+        return placesData;
+      });
+  }
+  return placesPromise;
+}
+
+function distanceKm(a, b) {
+  const radius = 6371;
+  const lat1 = (a.lat * Math.PI) / 180;
+  const lat2 = (b.lat * Math.PI) / 180;
+  const dlat = lat2 - lat1;
+  const dlng = ((b.lng - a.lng) * Math.PI) / 180;
+  const h = Math.sin(dlat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dlng / 2) ** 2;
+  return 2 * radius * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function formatKm(km) {
+  if (km < 1) return `${Math.max(1, Math.round(km * 1000))} m`;
+  const rounded = Math.round(km * 10) / 10;
+  return `${rounded.toLocaleString("en-IN")} km`;
+}
+
+function nearestPlace(list, pin) {
+  let best = null;
+  for (const place of list || []) {
+    const km = distanceKm(pin, place);
+    if (!best || km < best.km) best = { name: place.name || "", km };
+  }
+  return best;
+}
+
+function locationScore(row) {
+  if (!placesData) return null;
+  const pin = placed(row, geocodes);
+  if (!pin) return null;
+  const parts = ["hospital", "school", "supermarket", "gym", "station", "airport"].map((key) => {
+    const hit = nearestPlace(placesData.places[key], pin);
+    const cap = PLACE_CAPS[key];
+    return {
+      key,
+      km: hit ? hit.km : null,
+      name: hit ? hit.name : "",
+      score: hit ? Math.round(100 * (1 - Math.min(hit.km, cap) / cap)) : 0,
+    };
+  });
+  const centreKm = distanceKm(pin, placesData.center);
+  parts.push({
+    key: "center",
+    km: centreKm,
+    name: "",
+    score: Math.round(100 * (1 - Math.min(centreKm, PLACE_CAPS.center) / PLACE_CAPS.center)),
+  });
+  return {
+    score: Math.round(parts.reduce((sum, part) => sum + part.score, 0) / parts.length),
+    parts,
+    precise: pin.precise,
+  };
+}
+
+function locationNote(row) {
+  if (!placesData) return "Location score is still loading.";
+  const location = locationScore(row);
+  if (!location) return "No location score. This filing has no point on the map.";
+  const lines = location.parts.map((part) => {
+    if (part.km == null) return `${PLACE_LABELS[part.key]}: not mapped`;
+    const named = part.name ? `, ${part.name}` : "";
+    return `${PLACE_LABELS[part.key]} ${formatKm(part.km)}${named}`;
+  });
+  const from = location.precise
+    ? "Distances are straight lines from the address on the filing."
+    : "Distances are straight lines from the locality, because the street address is not pinned.";
+  const centre = placesData.center;
+  return `Location ${location.score} of 100. 100 is the closest. ${from} ${lines.join(". ")}. The centre of Guwahati is the OpenStreetMap point for the city, ${centre.lat.toFixed(4)}° N, ${centre.lng.toFixed(4)}° E. Places: OpenStreetMap.`;
+}
+
 function builderLine(r) {
   if (!r.builder_n) return "";
   const projects = r.builder_n === 1 ? "1 project" : `${r.builder_n.toLocaleString("en-IN")} projects`;
@@ -522,7 +633,7 @@ function detail(r) {
   const mapQuery = encodeURIComponent(`${r.location}, Guwahati, Assam`);
   links.push(`<a href="https://www.google.com/maps/search/?api=1&query=${mapQuery}" target="_blank" rel="noopener">This address on Google Maps</a>`);
   const mix = r.sold_by_type || r.mix;
-  return `<tr class="detail"><td colspan="14"><div class="detail-grid">
+  return `<tr class="detail"><td colspan="15"><div class="detail-grid">
     <div>
       <p><strong>${escapeHtml(r.promoter || "Promoter not named")}</strong></p>
       <p>${escapeHtml(r.reg)}</p>
@@ -534,6 +645,7 @@ function detail(r) {
       <p class="${handoverParts(r) && handoverParts(r).past ? "handover late" : "handover"}">${escapeHtml(handoverNote(r))}</p>
       <p>${escapeHtml(popularityNote(r))}</p>
       <p>${escapeHtml(riskNote(r))}</p>
+      <p>${escapeHtml(locationNote(r))}</p>
       ${bits.join("")}
       ${mix ? `<p>Sales by type: ${escapeHtml(mix)}</p>` : ""}
       ${r.registered_units ? `<p>Flats listed at registration: ${fmt(r.registered_units)}</p>` : ""}
@@ -583,6 +695,11 @@ function renderRows(rows) {
     const riskCell = !risk
       ? `<td class="num" data-label="Risk" title="${escapeHtml(riskBlankReason(r))}">—</td>`
       : `<td class="num risk ${riskBand}" data-label="Risk" title="${escapeHtml(risk.reasons.join(". ") || "Nothing on this filing added points")}">${fmt(risk.score)}</td>`;
+    const location = locationScore(r);
+    const locationBand = !location ? "" : location.score >= 67 ? "green" : location.score >= 34 ? "yellow" : "red";
+    const locationCell = !location
+      ? `<td class="num" data-label="Location">—</td>`
+      : `<td class="num heat ${locationBand}" data-label="Location">${fmt(location.score)}</td>`;
     const handoverCell = when
       ? `${when.label}${when.past ? `<span class="sub">Passed, no certificate</span>` : ""}`
       : "—";
@@ -608,6 +725,7 @@ function renderRows(rows) {
       <td class="num unsold" data-label="Unsold">${unsoldLabel}</td>
       ${popularityCell}
       ${riskCell}
+      ${locationCell}
       <td class="${when && when.past ? "late" : ""}" data-label="Handover">${handoverCell}</td>
       <td class="num">${builtCell}</td>
       ${moneyCell}
@@ -698,7 +816,10 @@ function loadGeocodes() {
     geocodesPromise = fetch("geocodes.json", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : {}))
       .catch(() => ({}))
-      .then((data) => (data && typeof data === "object" ? data : {}));
+      .then((payload) => {
+        geocodes = payload && typeof payload === "object" ? payload : {};
+        return geocodes;
+      });
   }
   return geocodesPromise;
 }
@@ -1037,6 +1158,7 @@ function pinTable() {
 
 render();
 pinTable();
+Promise.all([loadGeocodes(), loadPlaces()]).then(() => render());
 setInterval(refreshInventory, 5000);
 document.addEventListener("parramato-theme", () => render());
 window.addEventListener("resize", pinTable);

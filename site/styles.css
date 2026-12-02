@@ -501,10 +501,10 @@ td.late { font-weight: 600; }
     border-radius: 999px;
     background: transparent;
   }
-  thead th:nth-child(n + 6) { display: none; }
+  thead th:nth-child(n + 7) { display: none; }
   tr.project {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
     padding: 12px 0;
     border-bottom: 1px solid var(--line);
@@ -518,7 +518,7 @@ td.late { font-weight: 600; }
     text-align: left;
   }
   tr.project td:first-child { grid-column: 1 / -1; }
-  tr.project td:nth-child(n + 6) { display: none; }
+  tr.project td:nth-child(n + 7) { display: none; }
   tr.project td[data-label]::before {
     content: attr(data-label);
     display: block;
