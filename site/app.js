@@ -487,6 +487,46 @@ function locationNote(row) {
   return `Location ${location.score} of 100. 100 is the closest. ${from} ${lines.join(". ")}. The centre of Guwahati is the OpenStreetMap point for the city, ${centre.lat.toFixed(4)}° N, ${centre.lng.toFixed(4)}° E. Places: OpenStreetMap.`;
 }
 
+let askingData = null;
+let askingPromise = null;
+
+function loadAsking() {
+  if (!askingPromise) {
+    askingPromise = fetch("asking.json", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null)
+      .then((payload) => {
+        askingData = payload && payload.projects ? payload.projects : null;
+        return askingData;
+      });
+  }
+  return askingPromise;
+}
+
+function rupee(amount) {
+  if (amount >= 10000000) {
+    const value = Math.round((amount / 10000000) * 100) / 100;
+    return `${value.toLocaleString("en-IN")} crore`;
+  }
+  const value = Math.round((amount / 100000) * 10) / 10;
+  return `${value.toLocaleString("en-IN")} lakh`;
+}
+
+function askingNote(row) {
+  const hit = askingData && askingData[row.reg];
+  if (!hit || !hit.configs) return "";
+  const priced = hit.configs.filter((item) => item.min);
+  const unpriced = hit.configs.filter((item) => !item.min).map((item) => `${item.bhk} BHK`);
+  if (!priced.length && !unpriced.length) return "";
+  const lines = priced.map((item) => {
+    const price = item.min === item.max ? rupee(item.min) : `${rupee(item.min)} to ${rupee(item.max)}`;
+    const count = item.listed === 1 ? "1 listing" : `${item.listed} listings`;
+    return `${item.bhk} BHK ${price}, ${count}`;
+  });
+  const missing = unpriced.length ? ` ${unpriced.join(" and ")} ${unpriced.length === 1 ? "is" : "are"} listed without a price.` : "";
+  return `Asking prices on Magicbricks, matched by the RERA number.${lines.length ? ` ${lines.join(". ")}.` : ""}${missing} These are advertised asking prices.`;
+}
+
 function builderLine(r) {
   if (!r.builder_n) return "";
   const projects = r.builder_n === 1 ? "1 project" : `${r.builder_n.toLocaleString("en-IN")} projects`;
@@ -646,6 +686,7 @@ function detail(r) {
       <p>${escapeHtml(popularityNote(r))}</p>
       <p>${escapeHtml(riskNote(r))}</p>
       <p>${escapeHtml(locationNote(r))}</p>
+      ${askingNote(r) ? `<p>${escapeHtml(askingNote(r))}</p>` : ""}
       ${bits.join("")}
       ${mix ? `<p>Sales by type: ${escapeHtml(mix)}</p>` : ""}
       ${r.registered_units ? `<p>Flats listed at registration: ${fmt(r.registered_units)}</p>` : ""}
@@ -1158,7 +1199,7 @@ function pinTable() {
 
 render();
 pinTable();
-Promise.all([loadGeocodes(), loadPlaces()]).then(() => render());
+Promise.all([loadGeocodes(), loadPlaces(), loadAsking()]).then(() => render());
 setInterval(refreshInventory, 5000);
 document.addEventListener("parramato-theme", () => render());
 window.addEventListener("resize", pinTable);
