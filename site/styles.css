@@ -162,7 +162,16 @@ main {
   font-size: 13px;
 }
 
-.toolbar { margin: 18px 0 14px; }
+.stick {
+  position: sticky;
+  top: var(--bar, 53px);
+  z-index: 40;
+  margin: 8px 0 0;
+  padding: 10px 0 6px;
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  backdrop-filter: blur(10px);
+}
+.toolbar { margin: 0 0 10px; }
 .horizon { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 10px; }
 .horizon-label {
   font-size: 12px;
@@ -283,12 +292,16 @@ html[data-theme="dark"] .leaflet-tile-pane {
 }
 .area-name { font-weight: 600; }
 
-.table-wrap { overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; }
+.table-wrap { overflow: visible; }
+table { width: 100%; border-collapse: separate; border-spacing: 0; }
 th, td { text-align: left; padding: 11px 8px; vertical-align: top; border-bottom: 1px solid var(--line); }
 td.place { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 .num { white-space: nowrap; }
 th {
+  position: sticky;
+  top: var(--stick, 220px);
+  z-index: 30;
+  background: var(--paper);
   font-size: 12px;
   letter-spacing: 0.04em;
   text-transform: uppercase;

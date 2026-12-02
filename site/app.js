@@ -739,6 +739,22 @@ async function refreshInventory() {
   }
 }
 
+function pinTable() {
+  const bar = document.querySelector(".top");
+  const stick = document.querySelector(".stick");
+  if (!bar || !stick) return;
+  const barHeight = bar.getBoundingClientRect().height;
+  document.documentElement.style.setProperty("--bar", `${barHeight}px`);
+  document.documentElement.style.setProperty("--stick", `${barHeight + stick.getBoundingClientRect().height}px`);
+}
+
 render();
+pinTable();
 setInterval(refreshInventory, 5000);
 document.addEventListener("parramato-theme", () => render());
+window.addEventListener("resize", pinTable);
+if (window.ResizeObserver) {
+  const pin = new ResizeObserver(pinTable);
+  pin.observe(document.querySelector(".top"));
+  pin.observe(document.querySelector(".stick"));
+}
