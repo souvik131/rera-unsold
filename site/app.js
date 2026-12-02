@@ -21,6 +21,7 @@ const state = {
   horizon: "",
   bhk: "",
   sqft: "",
+  price: "",
 };
 
 const HORIZONS = [
@@ -38,6 +39,16 @@ const BHKS = [
   ["4", "4 BHK"],
   ["5", "5+ BHK"],
   ["unknown", "Unknown", "Bedroom count is not on the filing"],
+];
+
+const PRICES = [
+  ["", "Any"],
+  ["50", "Under 50 lakh"],
+  ["75", "50–75 lakh"],
+  ["100", "75 lakh–1 crore"],
+  ["150", "1–1.5 crore"],
+  ["150+", "1.5 crore+"],
+  ["unknown", "No price", "No advertised asking price"],
 ];
 
 const SIZES = [
@@ -213,20 +224,45 @@ function bedroomBucket(unit) {
   return beds >= 5 ? "5" : String(beds);
 }
 
+function priceBounds(id) {
+  if (id === "50") return [0, 4999999];
+  if (id === "75") return [5000000, 7500000];
+  if (id === "100") return [7500000, 10000000];
+  if (id === "150") return [10000000, 15000000];
+  if (id === "150+") return [15000000, Infinity];
+  return null;
+}
+
+function askingConfigs(row, bhk) {
+  const configs = (askingData && askingData[row.reg] && askingData[row.reg].configs) || [];
+  if (!bhk) return configs;
+  return configs.filter((item) => (bhk === "5" ? Number(item.bhk) >= 5 : item.bhk === bhk));
+}
+
+function priceMatches(row, bhk) {
+  if (!state.price) return true;
+  const priced = askingConfigs(row, bhk).filter((item) => item.min != null && item.max != null);
+  if (state.price === "unknown") return priced.length === 0;
+  const [low, high] = priceBounds(state.price);
+  return priced.some((item) => item.min <= high && item.max >= low);
+}
+
 function matchesHome(r) {
-  if (!state.bhk && !state.sqft) return true;
+  if (!state.bhk && !state.sqft && !state.price) return true;
+  if (!state.bhk && !state.sqft) return priceMatches(r, null);
   const units = r.units || [];
   const statedBeds = units.some((unit) => bedroomBucket(unit) != null);
   const statedSize = units.some((unit) => carpetSqft(unit) != null);
   if (state.bhk === "unknown" && statedBeds) return false;
   if (state.sqft === "unknown" && statedSize) return false;
-  if (state.bhk === "unknown" && (!state.sqft || state.sqft === "unknown")) return true;
-  if (state.sqft === "unknown" && !state.bhk) return true;
-  if (state.bhk === "unknown") return units.some((unit) => sizeMatches(carpetSqft(unit), state.sqft));
-  if (state.sqft === "unknown") return units.some((unit) => bedroomBucket(unit) === state.bhk);
+  if (state.bhk === "unknown" && (!state.sqft || state.sqft === "unknown")) return priceMatches(r, null);
+  if (state.sqft === "unknown" && !state.bhk) return priceMatches(r, null);
+  if (state.bhk === "unknown") return priceMatches(r, null) && units.some((unit) => sizeMatches(carpetSqft(unit), state.sqft));
+  if (state.sqft === "unknown") return priceMatches(r, state.bhk) && units.some((unit) => bedroomBucket(unit) === state.bhk);
   return units.some((unit) => {
     if (state.bhk && bedroomBucket(unit) !== state.bhk) return false;
-    return sizeMatches(carpetSqft(unit), state.sqft);
+    if (!sizeMatches(carpetSqft(unit), state.sqft)) return false;
+    return priceMatches(r, state.bhk || bedroomBucket(unit));
   });
 }
 
@@ -1020,7 +1056,7 @@ function paintMap(rows, geocodes) {
     markers.push(marker);
     bounds.extend(marker.getPosition());
   });
-  const fitKey = `${state.stock}|${state.q}|${state.horizon}|${state.bhk}|${state.sqft}|${bubbles.length}|${precise.length}`;
+  const fitKey = `${state.stock}|${state.q}|${state.horizon}|${state.bhk}|${state.sqft}|${state.price}|${bubbles.length}|${precise.length}`;
   if (bubbles.length && fittedFor !== fitKey) {
     map.fitBounds(bounds, 28);
     google.maps.event.addListenerOnce(map, "idle", () => {
@@ -1057,6 +1093,7 @@ function render() {
   renderHorizon();
   renderChoice("bhks", BHKS, "bhk", "bhk");
   renderChoice("sqft", SIZES, "sqft", "sqft");
+  renderChoice("prices", PRICES, "price", "price");
   updateMap(visible({ ignoreArea: true }));
   renderListHead();
   renderReadProgress();
@@ -1098,6 +1135,7 @@ function choose(hostId, attr, key) {
 
 choose("bhks", "bhk", "bhk");
 choose("sqft", "sqft", "sqft");
+choose("prices", "price", "price");
 
 document.getElementById("horizon").addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-horizon]");

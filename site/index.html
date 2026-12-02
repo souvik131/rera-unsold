@@ -81,6 +81,10 @@
           <span class="horizon-label">Sq ft</span>
           <div class="filters" id="sqft" role="tablist" aria-label="Carpet area in square feet"></div>
         </div>
+        <div class="horizon">
+          <span class="horizon-label">Price</span>
+          <div class="filters" id="prices" role="tablist" aria-label="Asking price"></div>
+        </div>
         <div class="tools">
           <label class="search">
             <span class="sr">Search projects</span>
@@ -124,7 +128,7 @@
   <script src="maps-key.js"></script>
   <script src="inventory.js?v=12"></script>
   <script src="theme.js?v=2"></script>
-  <script src="app.js?v=38"></script>
+  <script src="app.js?v=39"></script>
   <script>
     fetch("/api/me").then(function (res) {
       return res.ok ? res.json() : null;
