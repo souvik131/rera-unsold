@@ -6,6 +6,7 @@ as the filing. 99acres and Housing.com did not return these pages.
 
 import json
 import re
+import sys
 import time
 from pathlib import Path
 
@@ -155,17 +156,128 @@ def fetch_name(session, name, regs):
     return hits
 
 
+RERA_RE = re.compile(r"RERAA\s*[A-Z]{0,4}\s*\d+\s*OF\s*\d{4}(?:-\d{4})?", re.I)
+DECODER = json.JSONDecoder()
+
+
+def cards_to_configs(cards):
+    grouped = {}
+    for card in cards or []:
+        label = ((card.get("configInfo") or {}).get("label") or "")
+        match = re.match(r"(\d+)\s*BHK", label)
+        if not match:
+            continue
+        price = card.get("price") or {}
+        bucket = grouped.setdefault(match.group(1), {"bhk": match.group(1), "mins": [], "maxs": [], "listed": 0})
+        bucket["listed"] += 1
+        low, high = price.get("min"), price.get("max")
+        if isinstance(low, (int, float)) and low > 0:
+            bucket["mins"].append(int(low))
+        if isinstance(high, (int, float)) and high > 0:
+            bucket["maxs"].append(int(high))
+    configs = []
+    for bhk in sorted(grouped, key=int):
+        bucket = grouped[bhk]
+        configs.append({
+            "bhk": bhk,
+            "min": min(bucket["mins"]) if bucket["mins"] else None,
+            "max": max(bucket["maxs"]) if bucket["maxs"] else None,
+            "listed": bucket["listed"],
+        })
+    return configs
+
+
+def fetch_acres(session, name, regs):
+    time.sleep(0.45)
+    page = session.get(
+        "https://www.99acres.com/search/property/buy/guwahati",
+        params={"city": "67", "keyword": f"{name} Guwahati", "preference": "S", "rescom": "R"},
+        impersonate="chrome",
+        timeout=30,
+    )
+    if page.status_code != 200 or "configSummary" not in page.text:
+        return {}
+    text = page.text
+    hits = {}
+    cursor = 0
+    while True:
+        mark = text.find('"configSummary":{"cards":', cursor)
+        if mark < 0:
+            break
+        start = text.find("[", mark)
+        try:
+            cards, length = DECODER.raw_decode(text[start:])
+        except json.JSONDecodeError:
+            cursor = mark + 24
+            continue
+        window = text[start + length:start + length + 2000]
+        numbers = [norm_reg(item) for item in RERA_RE.findall(window)]
+        configs = cards_to_configs(cards)
+        if configs:
+            for reg in regs:
+                if reg in numbers:
+                    hits[reg] = {"name": name, "configs": configs}
+        cursor = start + max(length, 1)
+    return hits
+
+
+def acres_pass():
+    rows = load_inventory()
+    by_name = {}
+    for row in rows:
+        units = [u for u in (row.get("units") or []) if str(u.get("bhk") or "").isdigit() and 1 <= int(u["bhk"]) <= 9]
+        if not units or not row.get("name"):
+            continue
+        by_name.setdefault(row["name"].strip(), set()).add(norm_reg(row["reg"]))
+    CACHE.parent.mkdir(parents=True, exist_ok=True)
+    cache = json.loads(CACHE.read_text()) if CACHE.exists() else {}
+    session = requests.Session()
+    for index, (name, regs) in enumerate(sorted(by_name.items()), start=1):
+        entry = cache.setdefault(name, {})
+        if entry.get("acres_done"):
+            continue
+        try:
+            found = fetch_acres(session, name, regs)
+        except Exception as exc:
+            print("acres error", name, type(exc).__name__, flush=True)
+            time.sleep(2)
+            continue
+        entry["acres_done"] = True
+        entry["acres"] = found
+        CACHE.write_text(json.dumps(cache))
+        if index % 20 == 0 or found:
+            write_output(cache)
+            print(f"acres {index}/{len(by_name)} {name} -> {len(found)}", flush=True)
+    write_output(cache)
+    projects = json.loads(OUT.read_text())["projects"]
+    acres = sum(1 for item in projects.values() if any(q.get("source") == "99acres" and any(c.get("min") for c in q["configs"]) for q in item.get("quotes") or []))
+    print("projects", len(projects), "99acres priced", acres)
+
+
 def write_output(cache):
     projects = {}
     for entry in cache.values():
+        gathered = {}
         for reg, hit in (entry.get("hits") or {}).items():
-            projects[reg] = hit
+            gathered.setdefault(reg, {"name": hit["name"], "quotes": []})
+            gathered[reg]["quotes"].append({"source": "Magicbricks", "configs": hit["configs"]})
+        for reg, hit in (entry.get("acres") or {}).items():
+            gathered.setdefault(reg, {"name": hit["name"], "quotes": []})
+            gathered[reg]["quotes"].append({"source": "99acres", "configs": hit["configs"]})
+        for reg, item in gathered.items():
+            configs = []
+            for quote in item["quotes"]:
+                configs.extend(quote["configs"])
+            item["configs"] = configs
+            projects[reg] = item
     OUT.write_text(json.dumps({
-        "source": "Magicbricks",
         "note": "Advertised asking prices. Kept only when the listing RERA number is the filing.",
         "projects": projects,
     }, separators=(",", ":")))
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 1 and sys.argv[1] == "acres":
+        acres_pass()
+    else:
+        main()

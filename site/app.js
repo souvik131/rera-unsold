@@ -234,7 +234,9 @@ function priceBounds(id) {
 }
 
 function askingConfigs(row, bhk) {
-  const configs = (askingData && askingData[row.reg] && askingData[row.reg].configs) || [];
+  const hit = askingData && askingData[row.reg];
+  const quotes = hit ? (hit.quotes || (hit.configs ? [{ configs: hit.configs }] : [])) : [];
+  const configs = quotes.flatMap((quote) => quote.configs || []);
   if (!bhk) return configs;
   return configs.filter((item) => (bhk === "5" ? Number(item.bhk) >= 5 : item.bhk === bhk));
 }
@@ -272,9 +274,10 @@ function renderChoice(hostId, options, key, attr) {
   host.innerHTML = options.map(([id, label, title]) => {
     state[key] = id;
     const n = visible({ ignoreArea: true }).length;
+    const count = key === "price" && !askingData ? "—" : n.toLocaleString("en-IN");
     const on = saved === id;
     const tip = title ? ` title="${escapeHtml(title)}"` : "";
-    return `<button type="button" role="tab" data-${attr}="${id}" aria-selected="${on}"${tip}><span>${label}</span><span class="count">${n.toLocaleString("en-IN")}</span></button>`;
+    return `<button type="button" role="tab" data-${attr}="${id}" aria-selected="${on}"${tip}><span>${label}</span><span class="count">${count}</span></button>`;
   }).join("");
   state[key] = saved;
 }
@@ -548,11 +551,9 @@ function rupee(amount) {
   return `${value.toLocaleString("en-IN")} lakh`;
 }
 
-function askingNote(row) {
-  const hit = askingData && askingData[row.reg];
-  if (!hit || !hit.configs) return "";
-  const priced = hit.configs.filter((item) => item.min);
-  const unpriced = hit.configs.filter((item) => !item.min).map((item) => `${item.bhk} BHK`);
+function askingSentence(source, configs) {
+  const priced = configs.filter((item) => item.min);
+  const unpriced = configs.filter((item) => !item.min).map((item) => `${item.bhk} BHK`);
   if (!priced.length && !unpriced.length) return "";
   const lines = priced.map((item) => {
     const price = item.min === item.max ? rupee(item.min) : `${rupee(item.min)} to ${rupee(item.max)}`;
@@ -560,7 +561,16 @@ function askingNote(row) {
     return `${item.bhk} BHK ${price}, ${count}`;
   });
   const missing = unpriced.length ? ` ${unpriced.join(" and ")} ${unpriced.length === 1 ? "is" : "are"} listed without a price.` : "";
-  return `Asking prices on Magicbricks, matched by the RERA number.${lines.length ? ` ${lines.join(". ")}.` : ""}${missing} These are advertised asking prices.`;
+  return `Asking prices on ${source}, matched by the RERA number.${lines.length ? ` ${lines.join(". ")}.` : ""}${missing}`;
+}
+
+function askingNote(row) {
+  const hit = askingData && askingData[row.reg];
+  if (!hit) return "";
+  const quotes = hit.quotes && hit.quotes.length ? hit.quotes : (hit.configs ? [{ source: "Magicbricks", configs: hit.configs }] : []);
+  const lines = quotes.map((quote) => askingSentence(quote.source, quote.configs || [])).filter(Boolean);
+  if (!lines.length) return "";
+  return `${lines.join(" ")} These are advertised asking prices.`;
 }
 
 function builderLine(r) {
