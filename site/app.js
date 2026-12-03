@@ -737,7 +737,7 @@ function buyerDetail(r) {
     ${units ? `<ul class="units">${units}</ul>` : `<p>No BHK or carpet area on the form.</p>`}`;
 }
 
-function detail(r) {
+function homeFacts(r) {
   const bits = [];
   if (r.duplicate) bits.push(`<p class="flag">${escapeHtml(r.duplicate)}</p>`);
   if (r.flag) bits.push(`<p class="flag">${escapeHtml(r.flag)}</p>`);
@@ -747,7 +747,7 @@ function detail(r) {
   const mapQuery = encodeURIComponent(`${r.location}, Guwahati, Assam`);
   links.push(`<a href="https://www.google.com/maps/search/?api=1&query=${mapQuery}" target="_blank" rel="noopener">This address on Google Maps</a>`);
   const mix = r.sold_by_type || r.mix;
-  return `<tr class="detail"><td colspan="15"><div class="detail-grid">
+  return `<div class="detail-grid">
     <div>
       <p><strong>${escapeHtml(r.promoter || "Promoter not named")}</strong></p>
       <p>${escapeHtml(r.reg)}</p>
@@ -769,7 +769,11 @@ function detail(r) {
       <p class="sub">${escapeHtml(r.source)}</p>
     </div>
     <div class="buyer-span">${buyerDetail(r)}</div>
-  </div></td></tr>`;
+  </div>`;
+}
+
+function detail(r) {
+  return `<tr class="detail"><td colspan="15">${homeFacts(r)}</td></tr>`;
 }
 
 function escapeHtml(s) {
@@ -1298,6 +1302,74 @@ function showDesk(which) {
   }
 }
 
+let homeMap = null;
+let homeMarker = null;
+
+function openHome(reg) {
+  const row = data.find((item) => item.reg === reg);
+  if (!row) return;
+  const modal = document.getElementById("home-modal");
+  document.getElementById("home-modal-title").textContent = row.name;
+  document.getElementById("home-modal-place").textContent = [row.area, row.location].filter(Boolean).join(" · ");
+  document.getElementById("home-modal-body").innerHTML = homeFacts(row);
+  modal.hidden = false;
+  document.body.classList.add("modal-open");
+  paintHomeMap(row);
+  document.getElementById("home-modal-close").focus();
+}
+
+function closeHome() {
+  const modal = document.getElementById("home-modal");
+  if (!modal || modal.hidden) return;
+  modal.hidden = true;
+  document.body.classList.remove("modal-open");
+}
+
+function paintHomeMap(row) {
+  const host = document.getElementById("home-modal-map");
+  const note = document.getElementById("home-modal-pin");
+  if (!homeMap) host.replaceChildren();
+  Promise.all([ensureMaps(), loadGeocodes()]).then(([, geocodes]) => {
+    const pin = placed(row, geocodes);
+    if (!pin) {
+      note.textContent = "This home has no point on the map.";
+      host.textContent = "No map point for this home.";
+      return;
+    }
+    note.textContent = pin.precise
+      ? "The pin is the address on the filing."
+      : "The pin is the locality, because the street address is not pinned.";
+    if (!(window.google && window.google.maps)) {
+      host.textContent = "The map could not be loaded.";
+      return;
+    }
+    const center = { lat: pin.lat, lng: pin.lng };
+    if (!homeMap) {
+      homeMap = new google.maps.Map(host, {
+        center,
+        zoom: pin.precise ? 16 : 13,
+        gestureHandling: "cooperative",
+        styles: mapStyles(),
+        mapTypeControl: false,
+        streetViewControl: false,
+        fullscreenControl: false,
+      });
+    } else {
+      homeMap.setCenter(center);
+      homeMap.setZoom(pin.precise ? 16 : 13);
+      homeMap.setOptions({ styles: mapStyles() });
+    }
+    if (homeMarker) homeMarker.setMap(null);
+    homeMarker = new google.maps.Marker({ position: center, map: homeMap, title: row.name });
+    requestAnimationFrame(() => {
+      google.maps.event.trigger(homeMap, "resize");
+      homeMap.setCenter(center);
+    });
+  }).catch(() => {
+    host.textContent = "The map could not be loaded.";
+  });
+}
+
 function openProject(reg) {
   showDesk("inventory");
   state.horizon = "3";
@@ -1410,7 +1482,7 @@ document.getElementById("tab-inventory").addEventListener("click", () => showDes
 document.getElementById("ask-log").addEventListener("click", async (event) => {
   const open = event.target.closest("button[data-open]");
   if (open) {
-    openProject(open.dataset.open);
+    openHome(open.dataset.open);
     return;
   }
   const save = event.target.closest("button[data-save]");

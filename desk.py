@@ -26,8 +26,9 @@ TAGS = {"project", "flat", "builder"}
 SYSTEM = """You are the Parramato assistant for a broker in Guwahati.
 Recommend only projects returned by search_inventory. Those projects hand over within the next 3 months.
 Never invent a project, a price, a floor, or a facing.
-Match the customer's bedroom, budget, and place first. Then prefer land that is free, no pending case, and a building that is further along.
-The search result is a short list for a site visit. Recommend every home in it, usually four. Never stop at one when more were returned. Say which are in the place the customer asked for and which are nearby.
+Match the customer's bedroom, budget, and place first. Then rank by location, popularity, and risk, weighted to what the customer asked for. Pass that emphasis as focus.
+Higher location and higher popularity are better. Lower risk is better. Do not prefer a home because the land is free or there is no case, and do not mention land or cases.
+The search result is a short list for a site visit. Recommend every home in it, usually four. Never stop at one when more were returned. Say which are in the place the customer asked for and which are nearby. Lead each reason with the score they cared about most, and mention the other two as well.
 When a budget is given, put projects with an asking price inside that budget in group "priced". Put projects that fit but have no price in group "unpriced". Leave out projects whose known price is entirely above the budget.
 Use calculate when the broker asks for an EMI or a price per square foot.
 When the broker states a fact to remember, add a proposal. Do not say it has been saved.
@@ -193,8 +194,9 @@ def brief(row, asking, notes):
         "handover": row.get("handover"),
         "unsold": row.get("unsold"),
         "built": row.get("completion"),
-        "land": row.get("land") or "",
-        "cases": row.get("cases") or "",
+        "popularity": row.get("popularity"),
+        "location": location_score(pin_for(row)),
+        "risk": project_risk(row),
         "money": money.get("level") or "",
         "units": units[:8],
         "prices": prices_of(row.get("reg"), asking) + note_prices(notes, row.get("reg")),
@@ -227,6 +229,148 @@ def overlaps_budget(prices, budget_max):
 
 
 VISIT = 4
+PLACES = ROOT / "site" / "places.json"
+GEOCODES = ROOT / "site" / "geocodes.json"
+PLACE_CAPS = {"hospital": 6, "school": 4, "supermarket": 3, "gym": 4, "station": 12, "airport": 40, "center": 15}
+_places = None
+_geocodes = None
+
+
+def load_places():
+    global _places
+    if _places is None:
+        _places = json.loads(PLACES.read_text()) if PLACES.exists() else {}
+    return _places
+
+
+def load_geocodes():
+    global _geocodes
+    if _geocodes is None:
+        _geocodes = json.loads(GEOCODES.read_text()) if GEOCODES.exists() else {}
+    return _geocodes
+
+
+def in_guwahati(lat, lng):
+    return lat is not None and lng is not None and 25.95 <= lat <= 26.4 and 91.35 <= lng <= 92.1
+
+
+def pin_for(row):
+    hit = load_geocodes().get(row.get("reg")) or {}
+    lat, lng = hit.get("lat"), hit.get("lng")
+    if in_guwahati(lat, lng):
+        return lat, lng
+    lat, lng = row.get("lat"), row.get("lng")
+    if in_guwahati(lat, lng):
+        return lat, lng
+    return None
+
+
+def js_round(value):
+    return int(math.floor(value + 0.5))
+
+
+def location_score(pin):
+    places = load_places()
+    if not pin or not places.get("center"):
+        return None
+    scores = []
+    for key in ("hospital", "school", "supermarket", "gym", "station", "airport"):
+        best = None
+        for place in places.get("places", {}).get(key) or []:
+            km = haversine(pin[0], pin[1], place.get("lat"), place.get("lng"))
+            if km is None:
+                continue
+            if best is None or km < best:
+                best = km
+        cap = PLACE_CAPS[key]
+        scores.append(js_round(100 * (1 - min(best, cap) / cap)) if best is not None else 0)
+    centre = places["center"]
+    km = haversine(pin[0], pin[1], centre.get("lat"), centre.get("lng"))
+    cap = PLACE_CAPS["center"]
+    scores.append(0 if km is None else js_round(100 * (1 - min(km, cap) / cap)))
+    return js_round(sum(scores) / len(scores))
+
+
+def project_risk(row):
+    land = row.get("land")
+    cases = row.get("cases")
+    if land not in ("free", "charged") or cases not in ("none", "pending"):
+        return None
+    score = 0
+    if land == "charged":
+        score += 70
+    if cases == "pending":
+        score += 70
+    money = row.get("money") or None
+    missing_money = not money
+    if money and money.get("level") == "red":
+        score += 35
+    elif money and money.get("level") == "yellow":
+        score += 15
+    elif money and (money.get("collected") or 0) < 1 and (money.get("spent") or 0) < 1:
+        score += 8
+    built = row.get("completion")
+    when = handover_date(row)
+    months = None if when is None else (when - date(2026, 12, 1)).days / 30.4375
+    if months is not None and months < 0 and built is not None and built < 40:
+        score += 35
+    elif months is not None and months < 0 and built is not None and built < 75:
+        score += 15
+    elif months is not None and months <= 12 and built is not None and built < 40:
+        score += 15
+    elif months is not None and months < 0 and built is None:
+        score += 15
+    elif built is None:
+        score += 8
+    if missing_money and built is None:
+        score += 20
+    elif missing_money:
+        score += 8
+    fire = next((item for item in (row.get("nocs") or []) if item.get("name") == "Fire"), None)
+    if fire and fire.get("status") == "No":
+        score += 10
+    if (row.get("builder_n") or 0) >= 3 and not (row.get("builder_oc") or 0) > 0:
+        score += 5
+    return min(100, score)
+
+
+def parse_focus(focus, area):
+    text = str(focus or "").lower()
+    found = []
+    for key, words in (
+        ("location", ("location", "place", "near", "neighbourhood", "neighborhood")),
+        ("popularity", ("popular", "demand", "selling")),
+        ("risk", ("risk", "safe", "safer")),
+    ):
+        spots = [text.find(word) for word in words if word in text]
+        if spots:
+            found.append((min(spots), key))
+    named = [key for _, key in sorted(found)]
+    if area and "location" not in named:
+        named.append("location")
+    return named or ["location", "popularity", "risk"]
+
+
+def focus_weights(named):
+    weights = {"location": 1, "popularity": 1, "risk": 1}
+    if not named:
+        return weights
+    weights[named[0]] = 3
+    for key in named[1:]:
+        weights[key] = 2
+    return weights
+
+
+def fit_score(row, weights, lat, lng):
+    location = row.get("location") if row.get("location") is not None else 50
+    popularity = row.get("popularity") if row.get("popularity") is not None else 50
+    risk = 100 - row["risk"] if row.get("risk") is not None else 50
+    score = weights["location"] * location + weights["popularity"] * popularity + weights["risk"] * risk
+    if lat is not None:
+        dist = haversine(lat, lng, row.get("lat"), row.get("lng"))
+        per_km = 8 if weights["location"] >= 3 else 3
+        score -= (dist if dist is not None else 25) * per_km
+    return score
 
 
 def haversine(lat1, lon1, lat2, lon2):
@@ -254,23 +398,23 @@ def in_area(row, area):
     return bool(area) and area in f"{row['area']} {row['place']}".lower()
 
 
-def visit_why(row):
+def score_line(row, key):
+    value = row.get(key)
+    if value is None:
+        return None
+    return f"{key} {value} out of 100"
+
+
+def visit_why(row, named):
     where = row.get("where") or (f"In {row['area']}" if row.get("area") else "In Guwahati")
-    extra = []
-    land = (row.get("land") or "").lower()
-    if "free" in land:
-        extra.append("land is free")
-    elif "charg" in land:
-        extra.append("the land has a charge")
-    cases = (row.get("cases") or "").strip().lower()
-    if cases in ("", "none"):
-        extra.append("no pending case")
+    order = list(named) + [key for key in ("location", "popularity", "risk") if key not in named]
+    bits = [line for key in order if (line := score_line(row, key))]
+    sentence = where
+    if bits:
+        sentence += ". " + ", ".join(bits)
     if not row.get("prices"):
-        extra.append("the asking price is not published")
-    if not extra:
-        return where + "."
-    detail = ", ".join(extra)
-    return f"{where}. {detail[0].upper()}{detail[1:]}."
+        sentence += ". The asking price is not published"
+    return sentence + "."
 
 
 def search_inventory(args):
@@ -298,21 +442,19 @@ def search_inventory(args):
     lat = sum(point[0] for point in coords) / len(coords) if coords else None
     lng = sum(point[1] for point in coords) / len(coords) if coords else None
 
-    def sort_key(row):
-        exact = 0 if in_area(row, area) else 1
-        dist = haversine(lat, lng, row.get("lat"), row.get("lng"))
-        dist = dist if dist is not None else 999
-        land_free = 0 if "free" in (row.get("land") or "").lower() else 1
-        clear = 0 if (row.get("cases") or "").strip().lower() in ("", "none") else 1
-        try:
-            built = -float(row.get("built") or 0)
-        except (TypeError, ValueError):
-            built = 0
-        if not area:
-            return (land_free, clear, built, dist)
-        return (exact, dist, land_free, clear, built)
-
-    chosen = sorted(pool, key=sort_key)[:VISIT]
+    named = parse_focus(args.get("focus"), area)
+    weights = focus_weights(named)
+    ranked = pool
+    if lat is not None:
+        def near_enough(row):
+            if in_area(row, area):
+                return True
+            dist = haversine(lat, lng, row.get("lat"), row.get("lng"))
+            return dist is not None and dist <= 6
+        nearby_pool = [row for row in pool if near_enough(row)]
+        if len(nearby_pool) >= 2:
+            ranked = nearby_pool
+    chosen = sorted(ranked, key=lambda row: fit_score(row, weights, lat, lng), reverse=True)[:VISIT]
     place = area.title()
     for row in chosen:
         if area and in_area(row, area):
@@ -326,7 +468,8 @@ def search_inventory(args):
         else:
             row["where"] = f"In {row['area']}" if row.get("area") else "In Guwahati"
             row["near"] = False
-        row["why"] = visit_why(row)
+        row["why"] = visit_why(row, named)
+        row["focus"] = named
         row.pop("lat", None)
         row.pop("lng", None)
     return {"count": len(pool), "projects": chosen}
@@ -384,6 +527,7 @@ TOOLS = [{
                     "bhk": {"type": "string", "description": "1, 2, 3, 4, or 5 for five or more. Empty for any."},
                     "budget_max": {"type": "number", "description": "Maximum asking price in rupees."},
                     "area": {"type": "string", "description": "Locality words such as Beltola or Six Mile."},
+                    "focus": {"type": "string", "description": "What the customer asked to weigh, in their words, using location, popularity, and risk. A named place counts as location. Popular means popularity. Low risk or safe means risk. Put the strongest one first."},
                 },
             },
         },
@@ -455,10 +599,13 @@ def search_status(args, result):
     homes = "home" if count == 1 else "homes"
     area = str(args.get("area") or "").strip()
     nearby = sum(1 for project in projects if project.get("near"))
+    named = parse_focus(args.get("focus"), area)
+    labels = {"location": "location", "popularity": "popularity", "risk": "lower risk"}
+    basis = " and ".join(labels[key] for key in named)
     if area and nearby:
         here = count - nearby
-        return f"{count} {homes} to visit. {here} in {area.title()}, and {nearby} nearby, so there is a choice for the site visit."
-    return f"{count} {homes} to visit, handing over in the next 3 months."
+        return f"{count} {homes} to visit. {here} in {area.title()}, and {nearby} nearby. Ordered by {basis}, as the customer asked."
+    return f"{count} {homes} to visit, ordered by {basis}, as the customer asked."
 
 
 def calculate_status(args, result):

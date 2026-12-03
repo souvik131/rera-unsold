@@ -333,6 +333,51 @@ main {
   clip: rect(0 0 0 0);
 }
 
+.home-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  justify-content: center;
+  padding: 24px 16px;
+  overflow-y: auto;
+  background: color-mix(in srgb, #000 62%, transparent);
+}
+.home-modal[hidden] { display: none; }
+.home-modal-card {
+  width: min(880px, 100%);
+  margin: auto;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px 18px 22px;
+}
+.home-modal-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+.home-modal-head h2 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+.home-modal-head p { margin: 4px 0 0; color: var(--muted); }
+.home-modal-head button {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+#home-modal-map {
+  height: 320px;
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  overflow: hidden;
+}
+.home-modal-pin { margin: 8px 0 14px; color: var(--muted); font-size: 13px; }
+body.modal-open { overflow: hidden; }
+
 .map-block { margin: 22px 0 8px; }
 #map {
   height: 480px;
