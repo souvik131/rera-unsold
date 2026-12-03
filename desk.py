@@ -9,7 +9,10 @@ import json
 import math
 import os
 import re
+import socket
+import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from datetime import date, datetime, timezone
@@ -28,6 +31,7 @@ Read what the customer wants and answer that. Bedroom, budget, place, handover, 
 Recommend only projects returned by search_inventory. Those projects hand over within the next 3 months.
 Never invent a project, a price, a floor, or a facing.
 Pass need as their requirement in a short phrase. Pass bhk, budget_max, and area when they stated them.
+Whenever they name a place, pass that place as area. The search puts it on Google Maps and returns the homes closest to that pin. Keep that order, and say how far each home is.
 Location, popularity, and risk are extra judgement, not the answer. Mention one only when the customer asked about the neighbourhood, how popular a home is, or how safe the project is. Higher location and higher popularity are better. Lower risk is better.
 Do not prefer a home because the land is free or there is no case, and do not mention land or cases.
 The search result is a few homes for a site visit. Recommend all of them. For each one, say how it fits what the customer asked, including when it is nearby rather than in the place they named.
@@ -43,23 +47,29 @@ If homes were already suggested, a follow-up is about those homes. Answer the qu
 """
 
 
-def load_key():
+def read_env():
+    found = {}
     candidates = [
         Path(os.environ.get("PARRAMATO_DESK_ENV", "/etc/parramato/desk.env")),
         ROOT / ".env",
     ]
-    env = {}
     for path in candidates:
         if not path.exists():
             continue
-        for line in path.read_text().splitlines():
+        try:
+            lines = path.read_text().splitlines()
+        except OSError:
+            continue
+        for line in lines:
             if not line.strip() or line.strip().startswith("#") or "=" not in line:
                 continue
             name, value = line.split("=", 1)
-            env[name.strip()] = value.strip().strip('"').strip("'")
-        if env.get("GOOGLE_API_KEY"):
-            break
-    return env.get("GOOGLE_API_KEY", "")
+            found.setdefault(name.strip(), value.strip().strip('"').strip("'"))
+    return found
+
+
+def load_key():
+    return read_env().get("GOOGLE_API_KEY", "")
 
 
 def load_inventory():
@@ -187,6 +197,7 @@ def brief(row, asking, notes):
             note.get("tag") == "builder" and note.get("builder") and note.get("builder").lower() == (row.get("promoter") or "").lower()
         )
     ]
+    pin = pin_for(row)
     return {
         "reg": row.get("reg"),
         "name": row.get("name"),
@@ -197,14 +208,14 @@ def brief(row, asking, notes):
         "unsold": row.get("unsold"),
         "built": row.get("completion"),
         "popularity": row.get("popularity"),
-        "location": location_score(pin_for(row)),
+        "location": location_score(pin),
         "risk": project_risk(row),
         "money": money.get("level") or "",
         "units": units[:8],
         "prices": prices_of(row.get("reg"), asking) + note_prices(notes, row.get("reg")),
         "notes": related[:8],
-        "lat": row.get("lat"),
-        "lng": row.get("lng"),
+        "lat": None if not pin else pin[0],
+        "lng": None if not pin else pin[1],
     }
 
 
@@ -360,6 +371,148 @@ def focus_weights(named):
     return weights
 
 
+PLACE_PINS = NOTES.parent / "place_pins.json"
+_place_pins = None
+_place_misses = set()
+_maps_lock = threading.Lock()
+_SKIP_PLACE = {"near", "around", "beside", "behind", "opposite", "from", "the", "and", "guwahati", "assam", "india", "kamrup"}
+
+
+def load_place_pins():
+    global _place_pins
+    if _place_pins is not None:
+        return _place_pins
+    _place_pins = {}
+    if PLACE_PINS.exists():
+        try:
+            saved = json.loads(PLACE_PINS.read_text())
+        except (OSError, json.JSONDecodeError):
+            saved = {}
+        if isinstance(saved, dict):
+            _place_pins = saved
+    return _place_pins
+
+
+def save_place_pins():
+    try:
+        PLACE_PINS.parent.mkdir(parents=True, exist_ok=True)
+        tmp = PLACE_PINS.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(load_place_pins(), ensure_ascii=False))
+        os.replace(tmp, PLACE_PINS)
+    except OSError:
+        return
+
+
+def place_words(area):
+    return [word for word in re.findall(r"[a-z0-9]+", str(area or "").lower()) if len(word) >= 3 and word not in _SKIP_PLACE]
+
+
+def place_matches(area, result):
+    words = place_words(area)
+    if not words:
+        return False
+    blob = (result.get("formatted_address") or "").lower()
+    for component in result.get("address_components") or []:
+        blob += " " + str(component.get("long_name") or "").lower()
+        blob += " " + str(component.get("short_name") or "").lower()
+    return all(word[:4] in blob for word in words)
+
+
+def city_only(result):
+    formatted = " ".join((result.get("formatted_address") or "").lower().replace(",", " ").split())
+    return formatted in {"guwahati assam india", "guwahati assam", "guwahati"}
+
+
+def google_place(area):
+    key = read_env().get("GOOGLE_MAPS_GEOCODE_KEY", "")
+    if not key:
+        return None
+    params = urllib.parse.urlencode({
+        "address": f"{area}, Guwahati, Assam, India",
+        "components": "country:IN",
+        "bounds": "25.95,91.35|26.40,92.10",
+        "region": "in",
+        "key": key,
+    })
+    previous = socket.getaddrinfo
+
+    def ipv4_only(host, port, family=0, socktype=0, proto=0, flags=0):
+        return previous(host, port, socket.AF_INET, socktype, proto, flags)
+
+    with _maps_lock:
+        socket.getaddrinfo = ipv4_only
+        try:
+            with urllib.request.urlopen("https://maps.googleapis.com/maps/api/geocode/json?" + params, timeout=12) as res:
+                body = json.loads(res.read().decode())
+        except (OSError, ValueError, json.JSONDecodeError):
+            return None
+        finally:
+            socket.getaddrinfo = previous
+    if body.get("status") != "OK":
+        return None
+    fallback = None
+    for result in body.get("results") or []:
+        loc = (result.get("geometry") or {}).get("location") or {}
+        lat, lng = loc.get("lat"), loc.get("lng")
+        try:
+            lat, lng = float(lat), float(lng)
+        except (TypeError, ValueError):
+            continue
+        if not in_guwahati(lat, lng):
+            continue
+        label = ""
+        for component in result.get("address_components") or []:
+            if set(component.get("types") or []) & {"neighborhood", "sublocality", "sublocality_level_1", "locality", "point_of_interest", "establishment", "route"}:
+                label = component.get("long_name") or ""
+                if label and label.lower() != "guwahati":
+                    break
+                label = ""
+        pin = {"lat": round(lat, 6), "lng": round(lng, 6), "label": label or area}
+        if place_matches(area, result):
+            return pin
+        if fallback is None and not city_only(result):
+            fallback = pin
+    return fallback
+
+
+def maps_place(area):
+    name = " ".join(str(area or "").split())
+    if len(place_words(name)) == 0:
+        return None
+    key = name.lower()
+    if key in _place_misses:
+        return None
+    saved = load_place_pins()
+    hit = saved.get(key)
+    if isinstance(hit, dict) and in_guwahati(hit.get("lat"), hit.get("lng")):
+        return hit
+    found = google_place(name)
+    if not found:
+        _place_misses.add(key)
+        return None
+    saved[key] = found
+    save_place_pins()
+    return found
+
+
+def place_title(area):
+    text = " ".join(str(area or "").split())
+    if not text:
+        return ""
+    if text.isupper():
+        return text
+    return text.title() if text.islower() else text
+
+
+def km_words(dist):
+    if dist is None:
+        return "an unknown distance"
+    if dist < 10:
+        text = f"{dist:.1f}".rstrip("0").rstrip(".")
+        return f"{text} km"
+    return f"{dist:.0f} km"
+
+
 def fit_score(row, weights, lat, lng):
     location = row.get("location") if row.get("location") is not None else 50
     popularity = row.get("popularity") if row.get("popularity") is not None else 50
@@ -428,7 +581,8 @@ def visit_why(row, named):
 
 def search_inventory(args):
     bhk = str(args.get("bhk") or "").strip()
-    area = str(args.get("area") or "").strip().lower()
+    asked = " ".join(str(args.get("area") or "").split())
+    area = asked.lower()
     budget = args.get("budget_max")
     try:
         budget = float(budget) if budget not in (None, "") else None
@@ -446,31 +600,50 @@ def search_inventory(args):
         else:
             item["group"] = "unpriced"
         pool.append(item)
-    anchors = [row for row in pool if in_area(row, area)]
-    coords = [(row["lat"], row["lng"]) for row in anchors if row.get("lat") is not None and row.get("lng") is not None]
-    lat = sum(point[0] for point in coords) / len(coords) if coords else None
-    lng = sum(point[1] for point in coords) / len(coords) if coords else None
-
     named = parse_focus(args.get("focus"), area)
     weights = focus_weights(named)
-    ranked = pool
-    if lat is not None:
-        def near_enough(row):
-            if in_area(row, area):
-                return True
+    placed = maps_place(area) if area else None
+    if placed:
+        lat, lng = placed["lat"], placed["lng"]
+
+        def distance(row):
             dist = haversine(lat, lng, row.get("lat"), row.get("lng"))
-            return dist is not None and dist <= 6
-        nearby_pool = [row for row in pool if near_enough(row)]
-        if len(nearby_pool) >= 2:
-            ranked = nearby_pool
-    chosen = sorted(ranked, key=lambda row: fit_score(row, weights, lat, lng), reverse=True)[:VISIT]
-    place = area.title()
+            return dist if dist is not None else 10000
+
+        chosen = sorted(pool, key=distance)[:VISIT]
+    else:
+        anchors = [row for row in pool if in_area(row, area)]
+        coords = [(row["lat"], row["lng"]) for row in anchors if row.get("lat") is not None and row.get("lng") is not None]
+        lat = sum(point[0] for point in coords) / len(coords) if coords else None
+        lng = sum(point[1] for point in coords) / len(coords) if coords else None
+        ranked = pool
+        if lat is not None:
+            def near_enough(row):
+                if in_area(row, area):
+                    return True
+                dist = haversine(lat, lng, row.get("lat"), row.get("lng"))
+                return dist is not None and dist <= 6
+            nearby_pool = [row for row in pool if near_enough(row)]
+            if len(nearby_pool) >= 2:
+                ranked = nearby_pool
+        chosen = sorted(ranked, key=lambda row: fit_score(row, weights, lat, lng), reverse=True)[:VISIT]
+    place = place_title(asked)
     for row in chosen:
-        if area and in_area(row, area):
+        dist = haversine(lat, lng, row.get("lat"), row.get("lng")) if lat is not None else None
+        row["km"] = None if dist is None else round(dist, 1)
+        if placed and dist is not None:
+            away = km_words(dist)
+            if row.get("area") and in_area(row, area):
+                row["where"] = f"In {row['area']}, {away} from {place}"
+            elif row.get("area"):
+                row["where"] = f"{away} from {place}, in {row['area']}"
+            else:
+                row["where"] = f"{away} from {place}"
+            row["near"] = dist > 2
+        elif area and in_area(row, area):
             row["where"] = f"In {row['area'] or place}"
             row["near"] = False
         elif area and lat is not None:
-            dist = haversine(lat, lng, row.get("lat"), row.get("lng"))
             km = f"about {dist:.0f} km from {place}" if dist is not None else f"near {place}"
             row["where"] = f"Nearby, {km}, in {row['area'] or 'Guwahati'}"
             row["near"] = True
@@ -481,7 +654,7 @@ def search_inventory(args):
         row["focus"] = named
         row.pop("lat", None)
         row.pop("lng", None)
-    return {"count": len(pool), "projects": chosen}
+    return {"count": len(pool), "placed": bool(placed), "projects": chosen}
 
 
 def calculate(args):
@@ -529,14 +702,14 @@ TOOLS = [{
     "functionDeclarations": [
         {
             "name": "search_inventory",
-            "description": "Homes handing over in the next 3 months that fit what the customer asked, for a site visit. Includes nearby homes when the named place has only one or two. Recommend every home returned, and explain how each one fits the requirement.",
+            "description": "Homes handing over in the next 3 months that fit what the customer asked, for a site visit. When area is set, that place is put on Google Maps and the homes returned are the closest to it, closest first. Recommend every home returned, in that order, and say the distance.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "bhk": {"type": "string", "description": "1, 2, 3, 4, or 5 for five or more. Empty for any."},
                     "budget_max": {"type": "number", "description": "Maximum asking price in rupees."},
                     "need": {"type": "string", "description": "The customer's requirement in their own terms, such as 2 BHK under 70 lakh near Beltola."},
-                    "area": {"type": "string", "description": "Locality words such as Beltola or Six Mile, only if the customer named a place."},
+                    "area": {"type": "string", "description": "The place the customer named, such as Beltola, Six Mile, or GMCH. Required whenever they named a place. It is placed on Google Maps."},
                     "focus": {"type": "string", "description": "Only if the customer specifically asked about the neighbourhood, popularity, or risk. Use location, popularity, or risk. Leave empty otherwise. A named place is the area, not a request for the location score."},
                 },
             },
@@ -619,6 +792,15 @@ def search_status(args, result):
         if area:
             parts.append(f"around {area.title()}")
         need = " ".join(parts)
+    if result.get("placed") and area:
+        distances = [project.get("km") for project in projects if isinstance(project.get("km"), (int, float))]
+        listed = ", ".join(km_words(dist) for dist in distances[:VISIT])
+        mapped = f" Placed {place_title(area)} on Google Maps."
+        if listed:
+            mapped += f" Closest are {listed} away."
+        if need:
+            return f"{count} {homes} to visit for {need}.{mapped}"
+        return f"{count} {homes} to visit.{mapped}"
     nearby = sum(1 for project in projects if project.get("near"))
     place = ""
     if area and nearby:
