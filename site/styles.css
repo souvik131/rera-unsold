@@ -119,7 +119,7 @@ body {
   border-color: var(--pine);
 }
 body:not([data-desk="inventory"]) .mast,
-body:not([data-desk="inventory"]) main { display: none; }
+body:not([data-desk="inventory"]) #inventory { display: none; }
 body[data-desk="inventory"] #ask { display: none; }
 .ask {
   max-width: 760px;
