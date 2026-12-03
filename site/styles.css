@@ -376,6 +376,32 @@ main {
   overflow: hidden;
 }
 .home-modal-pin { margin: 8px 0 14px; color: var(--muted); font-size: 13px; }
+.home-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  gap: 8px;
+  margin: 0 0 16px;
+}
+.home-cols div {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--card);
+}
+.home-cols dt {
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.home-cols dd { margin: 2px 0 0; font-size: 15px; }
+.home-cols dd.heat, .home-cols dd.late { font-weight: 650; }
+.home-cols dd.heat.green, .home-cols dd.risk.low { color: var(--pine); }
+.home-cols dd.heat.yellow, .home-cols dd.risk.mid { color: var(--amber); }
+.home-cols dd.heat.red, .home-cols dd.risk.high, .home-cols dd.late { color: var(--rust); }
+.home-cols dd.money.green { color: var(--pine); }
+.home-cols dd.money.yellow { color: var(--amber); }
+.home-cols dd.money.red { color: var(--rust); }
 body.modal-open { overflow: hidden; }
 
 .map-block { margin: 22px 0 8px; }

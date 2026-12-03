@@ -737,6 +737,34 @@ function buyerDetail(r) {
     ${units ? `<ul class="units">${units}</ul>` : `<p>No BHK or carpet area on the form.</p>`}`;
 }
 
+function columnFacts(r) {
+  const when = handoverParts(r);
+  const risk = riskScore(r);
+  const location = locationScore(r);
+  const heat = r.popularity == null ? "" : r.popularity >= 67 ? "green" : r.popularity >= 34 ? "yellow" : "red";
+  const riskBand = !risk ? "" : risk.score <= 33 ? "low" : risk.score <= 66 ? "mid" : "high";
+  const locationBand = !location ? "" : location.score >= 67 ? "green" : location.score >= 34 ? "yellow" : "red";
+  const certs = certCount(r);
+  const approvals = approvalCount(r);
+  const cells = [
+    ["Unsold", r.unsold === null || r.unsold === undefined ? fmt(r.registered_units) : fmt(r.unsold), ""],
+    ["Popular", r.popularity == null ? "—" : fmt(r.popularity), heat ? `heat ${heat}` : ""],
+    ["Risk", risk ? fmt(risk.score) : "—", riskBand ? `risk ${riskBand}` : ""],
+    ["Location", location ? fmt(location.score) : "—", locationBand ? `heat ${locationBand}` : ""],
+    ["Handover", when ? when.label : "—", when && when.past ? "late" : ""],
+    ["Built", r.completion == null ? "—" : `${fmt(r.completion)}%`, ""],
+    ["Money", r.money && moneyTag(r.money) ? moneyTag(r.money) : "—", r.money && moneyTag(r.money) ? `money ${r.money.level}` : ""],
+    ["Certs", certs == null ? "—" : `${certs}/5`, ""],
+    ["Approvals", approvals == null ? "—" : `${approvals}/6`, ""],
+    ["Projects", r.builder_n ? fmt(r.builder_n) : "—", ""],
+    ["Sold", fmt(r.sold), ""],
+    ["Total", fmt(r.total ?? (r.stock === "registered" ? r.registered_units : null)), ""],
+    ["Latest quarter", r.quarter || "—", ""],
+    ["Place", r.area || r.location || "—", ""],
+  ];
+  return `<dl class="home-cols">${cells.map(([label, value, tone]) => `<div><dt>${label}</dt><dd class="${tone}">${escapeHtml(value)}</dd></div>`).join("")}</dl>`;
+}
+
 function homeFacts(r) {
   const bits = [];
   if (r.duplicate) bits.push(`<p class="flag">${escapeHtml(r.duplicate)}</p>`);
@@ -1311,7 +1339,7 @@ function openHome(reg) {
   const modal = document.getElementById("home-modal");
   document.getElementById("home-modal-title").textContent = row.name;
   document.getElementById("home-modal-place").textContent = [row.area, row.location].filter(Boolean).join(" · ");
-  document.getElementById("home-modal-body").innerHTML = homeFacts(row);
+  document.getElementById("home-modal-body").innerHTML = columnFacts(row) + homeFacts(row);
   modal.hidden = false;
   document.body.classList.add("modal-open");
   paintHomeMap(row);
