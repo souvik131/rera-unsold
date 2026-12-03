@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=34">
+  <link rel="stylesheet" href="styles.css?v=35">
   <script>
     (function () {
       var c = localStorage.getItem("parramato-theme") || "system";
@@ -38,6 +38,10 @@
 <body>
   <div class="top">
     <a class="brand" href="/"><img src="/logo.png" alt=""><span class="brand-text"><span class="brand-name">Parramato</span><span class="brand-line">real estate</span></span></a>
+    <nav class="desk-tabs" role="tablist" aria-label="Desk">
+      <button type="button" id="tab-ask" role="tab" aria-selected="true" aria-controls="ask">Ask</button>
+      <button type="button" id="tab-inventory" role="tab" aria-selected="false" aria-controls="inventory">Inventory</button>
+    </nav>
     <div class="top-actions">
       <a class="signout access-link" id="access" href="/access" hidden>Access</a>
       <div class="theme" role="radiogroup" aria-label="Theme">
@@ -48,12 +52,26 @@
       <a class="signout" href="/oauth2/sign_out?rd=https://parramato.com/signin.html">Sign out</a>
     </div>
   </div>
+  <section id="ask" class="ask">
+    <h1>Ask for a customer</h1>
+    <p class="ask-note">Homes whose filed handover is in the next 3 months. A price, floor, facing, vastu note, brochure, video, or photo is saved only when you confirm it.</p>
+    <div class="ask-examples">
+      <button type="button" data-example="2 BHK under 70 lakh near Beltola. What is the EMI at 8.5% for 20 years on 60 lakh?">2 BHK under 70 lakh</button>
+      <button type="button" data-example="Lowest risk homes handing over in the next 3 months.">Lowest risk</button>
+    </div>
+    <div id="ask-log" class="ask-log" aria-live="polite"></div>
+    <form id="ask-form" class="ask-form">
+      <label class="sr" for="ask-q">Customer requirement</label>
+      <textarea id="ask-q" rows="3" placeholder="2 BHK under 70 lakh near Beltola, lower risk, what is the EMI at 8.5% for 20 years?"></textarea>
+      <button type="submit" id="ask-send">Ask</button>
+    </form>
+  </section>
   <header class="mast">
     <p class="kicker">Assam Real Estate Regulatory Authority · read 1 December 2026</p>
     <h1>Unsold inventory in Guwahati</h1>
   </header>
 
-  <main>
+  <main id="inventory">
     <section class="hero" id="hero" aria-live="polite"></section>
 
     <section class="map-block" aria-label="Unsold flats by locality">
@@ -128,7 +146,7 @@
   <script src="maps-key.js"></script>
   <script src="inventory.js?v=12"></script>
   <script src="theme.js?v=2"></script>
-  <script src="app.js?v=40"></script>
+  <script src="app.js?v=41"></script>
   <script>
     fetch("/api/me").then(function (res) {
       return res.ok ? res.json() : null;

@@ -5,3 +5,4 @@ cache/
 *.pyc
 site/maps-key.js
 site/geocodes.json
+data/

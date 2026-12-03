@@ -4,8 +4,12 @@
 import json
 import os
 import re
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import desk
 
 ALLOW = Path(os.environ.get("PARRAMATO_ALLOW", "/etc/parramato/allowed-emails.txt"))
 ADMIN_FILE = Path(os.environ.get("PARRAMATO_ADMIN_FILE", "/etc/parramato/admin-email"))
@@ -88,7 +92,7 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return None
-        if length < 0 or length > 2000:
+        if length < 0 or length > 80000:
             return None
         raw = self.rfile.read(length) if length else b""
         try:
@@ -127,6 +131,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send_json(200, self.payload())
             return
+        if path == "/api/notes":
+            if not self.caller():
+                self.send_json(401, {"error": "Sign in required."})
+                return
+            self.send_json(200, {"notes": desk.load_notes()})
+            return
         if path in ("/access", "/access/"):
             if self.caller() != admin_email():
                 self.send_html(403, "Only the admin can open this page.")
@@ -136,7 +146,35 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(404, {"error": "Not found."})
 
     def do_POST(self):
-        if self.path.split("?", 1)[0] != "/api/access":
+        path = self.path.split("?", 1)[0]
+        if path == "/api/ask":
+            if not self.same_origin() or not self.caller():
+                self.send_json(401, {"error": "Sign in required."})
+                return
+            data = self.read_json()
+            messages = data.get("messages") if isinstance(data, dict) else None
+            if not isinstance(messages, list):
+                self.send_json(400, {"error": "Send the customer's requirement."})
+                return
+            try:
+                self.send_json(200, desk.answer(messages))
+            except Exception as exc:
+                self.send_json(502, {"error": str(exc)[:240]})
+            return
+        if path == "/api/notes":
+            if not self.same_origin() or not self.caller():
+                self.send_json(401, {"error": "Sign in required."})
+                return
+            data = self.read_json()
+            if not isinstance(data, dict):
+                self.send_json(400, {"error": "Send the note to save."})
+                return
+            try:
+                self.send_json(200, {"note": desk.store_note(data, self.caller())})
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+            return
+        if path != "/api/access":
             self.send_json(404, {"error": "Not found."})
             return
         if not self.guard_admin():

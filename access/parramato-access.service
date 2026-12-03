@@ -5,6 +5,8 @@ After=network.target
 [Service]
 User=www-data
 Group=www-data
+Environment=PARRAMATO_DESK_ENV=/etc/parramato/desk.env
+Environment=PARRAMATO_NOTES=/var/www/rera-unsold/data/notes.json
 ExecStart=/usr/bin/python3 /var/www/rera-unsold/access/access.py
 Restart=on-failure
 NoNewPrivileges=true

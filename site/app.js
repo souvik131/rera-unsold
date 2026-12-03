@@ -526,8 +526,36 @@ function locationNote(row) {
   return `Location ${location.score} of 100. 100 is the closest. ${from} ${lines.join(". ")}. The centre of Guwahati is the OpenStreetMap point for the city, ${centre.lat.toFixed(4)}° N, ${centre.lng.toFixed(4)}° E. Places: OpenStreetMap.`;
 }
 
+let brokerNotes = [];
 let askingData = null;
 let askingPromise = null;
+
+function loadBrokerNotes() {
+  return fetch("/api/notes", { cache: "no-store" })
+    .then((res) => (res.ok ? res.json() : { notes: [] }))
+    .then((payload) => {
+      brokerNotes = Array.isArray(payload.notes) ? payload.notes : [];
+      return brokerNotes;
+    })
+    .catch(() => []);
+}
+
+function brokerNotesHtml(row) {
+  const notes = brokerNotes.filter((note) => note.reg === row.reg || (
+    note.tag === "builder" && note.builder && note.builder.toLowerCase() === (row.promoter || "").toLowerCase()
+  ));
+  if (!notes.length) return "";
+  const lines = notes.map((note) => {
+    const bits = [note.kind];
+    if (note.bhk) bits.push(`${note.bhk} BHK`);
+    if (note.floor) bits.push(`floor ${note.floor}`);
+    if (note.facing) bits.push(note.facing);
+    if (note.amount) bits.push(rupee(note.amount));
+    if (note.text) bits.push(note.text);
+    return bits.join(", ");
+  });
+  return `<p>Broker notes. ${escapeHtml(lines.join(". "))}.</p>`;
+}
 
 function loadAsking() {
   if (!askingPromise) {
@@ -732,6 +760,7 @@ function detail(r) {
       <p>${escapeHtml(popularityNote(r))}</p>
       <p>${escapeHtml(riskNote(r))}</p>
       <p>${escapeHtml(locationNote(r))}</p>
+      ${brokerNotesHtml(r)}
       ${askingNote(r) ? `<p>${escapeHtml(askingNote(r))}</p>` : ""}
       ${bits.join("")}
       ${mix ? `<p>Sales by type: ${escapeHtml(mix)}</p>` : ""}
@@ -1247,7 +1276,7 @@ function pinTable() {
 
 render();
 pinTable();
-Promise.all([loadGeocodes(), loadPlaces(), loadAsking()]).then(() => render());
+Promise.all([loadGeocodes(), loadPlaces(), loadAsking(), loadBrokerNotes()]).then(() => render());
 setInterval(refreshInventory, 5000);
 document.addEventListener("parramato-theme", () => render());
 window.addEventListener("resize", pinTable);
@@ -1256,3 +1285,110 @@ if (window.ResizeObserver) {
   pin.observe(document.querySelector(".top"));
   pin.observe(document.querySelector(".stick"));
 }
+
+const askThread = [];
+
+function showDesk(which) {
+  document.body.dataset.desk = which;
+  document.getElementById("tab-ask").setAttribute("aria-selected", which === "ask" ? "true" : "false");
+  document.getElementById("tab-inventory").setAttribute("aria-selected", which === "inventory" ? "true" : "false");
+  if (which === "inventory") {
+    pinTable();
+    render();
+  }
+}
+
+function openProject(reg) {
+  showDesk("inventory");
+  state.horizon = "3";
+  state.open = reg;
+  state.area = null;
+  render();
+  const row = document.querySelector(`tr[data-reg="${CSS.escape(reg)}"]`);
+  if (row) row.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+function paintAsk() {
+  const log = document.getElementById("ask-log");
+  log.innerHTML = askThread.map((message, index) => {
+    if (message.role === "user") {
+      return `<div class="ask-msg user"><p>${escapeHtml(message.text)}</p></div>`;
+    }
+    const cards = (message.picks || []).map((pick) => {
+      const row = data.find((item) => item.reg === pick.reg);
+      const title = row ? row.name : pick.reg;
+      const where = row ? ` · ${row.area || row.location || ""}` : "";
+      return `<div class="ask-card"><p><strong>${escapeHtml(title)}</strong>${escapeHtml(where)}</p><p>${escapeHtml(pick.reason || "")}</p><button type="button" data-open="${escapeHtml(pick.reg)}">Open on the desk</button></div>`;
+    }).join("");
+    const proposals = (message.proposals || []).map((proposal, proposalIndex) => {
+      const saved = proposal.saved ? "Saved." : "";
+      const label = [proposal.kind, proposal.bhk && `${proposal.bhk} BHK`, proposal.floor && `floor ${proposal.floor}`, proposal.facing, proposal.amount && rupee(proposal.amount), proposal.text].filter(Boolean).join(", ");
+      const button = proposal.saved ? "" : `<button type="button" data-save="${index}:${proposalIndex}">Save this</button>`;
+      return `<div class="ask-proposal"><p>${escapeHtml(label)}</p>${button}<p>${escapeHtml(saved)}</p></div>`;
+    }).join("");
+    return `<div class="ask-msg"><p>${escapeHtml(message.text || "")}</p><div class="ask-cards">${cards}${proposals}</div></div>`;
+  }).join("");
+}
+
+document.getElementById("tab-ask").addEventListener("click", () => showDesk("ask"));
+document.getElementById("tab-inventory").addEventListener("click", () => showDesk("inventory"));
+
+document.getElementById("ask-log").addEventListener("click", async (event) => {
+  const open = event.target.closest("button[data-open]");
+  if (open) {
+    openProject(open.dataset.open);
+    return;
+  }
+  const save = event.target.closest("button[data-save]");
+  if (!save) return;
+  const [messageIndex, proposalIndex] = save.dataset.save.split(":").map(Number);
+  const proposal = askThread[messageIndex] && askThread[messageIndex].proposals[proposalIndex];
+  if (!proposal || proposal.saved) return;
+  save.disabled = true;
+  const res = await fetch("/api/notes", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(proposal),
+  });
+  if (!res.ok) {
+    save.disabled = false;
+    return;
+  }
+  const payload = await res.json();
+  proposal.saved = true;
+  brokerNotes.push(payload.note);
+  paintAsk();
+});
+
+document.querySelectorAll(".ask-examples button").forEach((button) => {
+  button.addEventListener("click", () => {
+    document.getElementById("ask-q").value = button.dataset.example;
+    document.getElementById("ask-form").requestSubmit();
+  });
+});
+
+document.getElementById("ask-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = document.getElementById("ask-q");
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  askThread.push({ role: "user", text });
+  paintAsk();
+  const send = document.getElementById("ask-send");
+  send.disabled = true;
+  try {
+    const res = await fetch("/api/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: askThread.map((message) => ({ role: message.role, text: message.text })) }),
+    });
+    const payload = await res.json();
+    if (!res.ok) throw new Error(payload.error || "The assistant could not answer.");
+    askThread.push({ role: "assistant", text: payload.reply, picks: payload.picks || [], proposals: payload.proposals || [] });
+  } catch (error) {
+    askThread.push({ role: "assistant", text: error.message, picks: [], proposals: [] });
+  }
+  send.disabled = false;
+  paintAsk();
+});
