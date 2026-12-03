@@ -6,6 +6,7 @@ the filing and never change it.
 
 import calendar
 import json
+import math
 import os
 import re
 import urllib.error
@@ -26,6 +27,7 @@ SYSTEM = """You are the Parramato assistant for a broker in Guwahati.
 Recommend only projects returned by search_inventory. Those projects hand over within the next 3 months.
 Never invent a project, a price, a floor, or a facing.
 Match the customer's bedroom, budget, and place first. Then prefer land that is free, no pending case, and a building that is further along.
+The search result is a short list for a site visit. Recommend every home in it, usually four. Never stop at one when more were returned. Say which are in the place the customer asked for and which are nearby.
 When a budget is given, put projects with an asking price inside that budget in group "priced". Put projects that fit but have no price in group "unpriced". Leave out projects whose known price is entirely above the budget.
 Use calculate when the broker asks for an EMI or a price per square foot.
 When the broker states a fact to remember, add a proposal. Do not say it has been saved.
@@ -34,6 +36,7 @@ Reply with JSON only:
 {"reply":"short answer","picks":[{"reg":"","reason":"one sentence","group":"priced"}],"proposals":[{"tag":"project","reg":"","builder":"","kind":"price","text":"","url":"","amount":null,"bhk":"","floor":"","facing":""}]}
 kind is one of price, brochure, geo, site, floor, vastu, video, photo.
 tag is project, flat, or builder. A floor, facing, vastu, or a price for one home uses tag flat.
+If homes were already suggested, a follow-up is about those homes. Answer the question and return the same registrations. Do not search again unless the broker changes the bedroom, the budget, or the place.
 """
 
 
@@ -196,6 +199,8 @@ def brief(row, asking, notes):
         "units": units[:8],
         "prices": prices_of(row.get("reg"), asking) + note_prices(notes, row.get("reg")),
         "notes": related[:8],
+        "lat": row.get("lat"),
+        "lng": row.get("lng"),
     }
 
 
@@ -221,6 +226,53 @@ def overlaps_budget(prices, budget_max):
     return any(price["min"] <= budget_max for price in known)
 
 
+VISIT = 4
+
+
+def haversine(lat1, lon1, lat2, lon2):
+    if None in (lat1, lon1, lat2, lon2):
+        return None
+    lat1, lon1, lat2, lon2 = (math.radians(float(value)) for value in (lat1, lon1, lat2, lon2))
+    dlat = lat2 - lat1
+    dlon = lon2 - lon1
+    half = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+    return 6371 * 2 * math.asin(math.sqrt(half))
+
+
+def fits_home(row, bhk, budget):
+    if bhk:
+        beds = [unit["bhk"] for unit in row["units"]]
+        if bhk == "5":
+            if not any(bed.isdigit() and int(bed) >= 5 for bed in beds):
+                return False
+        elif bhk not in beds:
+            return False
+    return overlaps_budget(row["prices"], budget)
+
+
+def in_area(row, area):
+    return bool(area) and area in f"{row['area']} {row['place']}".lower()
+
+
+def visit_why(row):
+    where = row.get("where") or (f"In {row['area']}" if row.get("area") else "In Guwahati")
+    extra = []
+    land = (row.get("land") or "").lower()
+    if "free" in land:
+        extra.append("land is free")
+    elif "charg" in land:
+        extra.append("the land has a charge")
+    cases = (row.get("cases") or "").strip().lower()
+    if cases in ("", "none"):
+        extra.append("no pending case")
+    if not row.get("prices"):
+        extra.append("the asking price is not published")
+    if not extra:
+        return where + "."
+    detail = ", ".join(extra)
+    return f"{where}. {detail[0].upper()}{detail[1:]}."
+
+
 def search_inventory(args):
     bhk = str(args.get("bhk") or "").strip()
     area = str(args.get("area") or "").strip().lower()
@@ -229,28 +281,55 @@ def search_inventory(args):
         budget = float(budget) if budget not in (None, "") else None
     except (TypeError, ValueError):
         budget = None
-    matched = []
+    pool = []
     for row in window_rows():
-        if bhk:
-            beds = [unit["bhk"] for unit in row["units"]]
-            if bhk == "5":
-                if not any(bed.isdigit() and int(bed) >= 5 for bed in beds):
-                    continue
-            elif bhk not in beds:
-                continue
-        if area and area not in f"{row['area']} {row['place']}".lower():
+        if not fits_home(row, bhk, budget):
             continue
-        if not overlaps_budget(row["prices"], budget):
-            continue
-        group = "unpriced"
-        if row["prices"] and budget is not None and any(price["min"] <= budget for price in row["prices"]):
-            group = "priced"
-        elif row["prices"] and budget is None:
-            group = "priced"
         item = dict(row)
-        item["group"] = group
-        matched.append(item)
-    return {"count": len(matched), "projects": matched[:12]}
+        if item["prices"] and budget is not None and any(price["min"] <= budget for price in item["prices"]):
+            item["group"] = "priced"
+        elif item["prices"] and budget is None:
+            item["group"] = "priced"
+        else:
+            item["group"] = "unpriced"
+        pool.append(item)
+    anchors = [row for row in pool if in_area(row, area)]
+    coords = [(row["lat"], row["lng"]) for row in anchors if row.get("lat") is not None and row.get("lng") is not None]
+    lat = sum(point[0] for point in coords) / len(coords) if coords else None
+    lng = sum(point[1] for point in coords) / len(coords) if coords else None
+
+    def sort_key(row):
+        exact = 0 if in_area(row, area) else 1
+        dist = haversine(lat, lng, row.get("lat"), row.get("lng"))
+        dist = dist if dist is not None else 999
+        land_free = 0 if "free" in (row.get("land") or "").lower() else 1
+        clear = 0 if (row.get("cases") or "").strip().lower() in ("", "none") else 1
+        try:
+            built = -float(row.get("built") or 0)
+        except (TypeError, ValueError):
+            built = 0
+        if not area:
+            return (land_free, clear, built, dist)
+        return (exact, dist, land_free, clear, built)
+
+    chosen = sorted(pool, key=sort_key)[:VISIT]
+    place = area.title()
+    for row in chosen:
+        if area and in_area(row, area):
+            row["where"] = f"In {row['area'] or place}"
+            row["near"] = False
+        elif area and lat is not None:
+            dist = haversine(lat, lng, row.get("lat"), row.get("lng"))
+            km = f"about {dist:.0f} km from {place}" if dist is not None else f"near {place}"
+            row["where"] = f"Nearby, {km}, in {row['area'] or 'Guwahati'}"
+            row["near"] = True
+        else:
+            row["where"] = f"In {row['area']}" if row.get("area") else "In Guwahati"
+            row["near"] = False
+        row["why"] = visit_why(row)
+        row.pop("lat", None)
+        row.pop("lng", None)
+    return {"count": len(pool), "projects": chosen}
 
 
 def calculate(args):
@@ -298,7 +377,7 @@ TOOLS = [{
     "functionDeclarations": [
         {
             "name": "search_inventory",
-            "description": "Projects handing over in the next 3 months. This is the only list you may recommend from.",
+            "description": "A few homes handing over in the next 3 months, for a site visit. Includes nearby homes when the exact place has only one or two. Recommend every home returned.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -371,21 +450,15 @@ def spoken_name(name):
 
 
 def search_status(args, result):
-    parts = []
-    bhk = str(args.get("bhk") or "").strip()
-    if bhk:
-        parts.append(f"a {bhk} BHK")
-    budget = args.get("budget_max")
-    if budget not in (None, ""):
-        parts.append(f"under {money_words(budget)}")
-    area = str(args.get("area") or "").strip()
-    if area:
-        parts.append(f"around {area}")
-    count = result.get("count", 0)
+    projects = result.get("projects") or []
+    count = len(projects)
     homes = "home" if count == 1 else "homes"
-    if parts:
-        return f"Found {count} {homes} handing over in the next 3 months, with {' '.join(parts)}."
-    return f"Found {count} {homes} handing over in the next 3 months."
+    area = str(args.get("area") or "").strip()
+    nearby = sum(1 for project in projects if project.get("near"))
+    if area and nearby:
+        here = count - nearby
+        return f"{count} {homes} to visit. {here} in {area.title()}, and {nearby} nearby, so there is a choice for the site visit."
+    return f"{count} {homes} to visit, handing over in the next 3 months."
 
 
 def calculate_status(args, result):
@@ -422,7 +495,38 @@ def answer(messages):
     return {"reply": reply, "picks": picks, "proposals": proposals}
 
 
-def answer_events(messages):
+def prior_homes(homes):
+    lines = []
+    kept = []
+    for home in (homes or [])[:VISIT]:
+        if not isinstance(home, dict):
+            continue
+        reg = str(home.get("reg") or "")[:80]
+        if not reg:
+            continue
+        item = {
+            "reg": reg,
+            "name": str(home.get("name") or "Home")[:80],
+            "area": str(home.get("area") or "")[:40],
+            "reason": str(home.get("reason") or "")[:180],
+        }
+        kept.append(item)
+        lines.append(f"{item['name']} in {item['area']}. Registration {item['reg']}. {item['reason']}")
+    note = ""
+    if lines:
+        note = (
+            "\nHomes already suggested in this conversation:\n"
+            + "\n".join(lines)
+            + "\nA question about the property, or how it is, refers to these homes. Return these same registrations. Search again only if the bedroom, budget, or place changed.\n"
+        )
+    return kept, note
+
+
+def wants_new_shortlist(text):
+    return bool(re.search(r"\b(bhk|lakh|crore|budget|under|near|around|another|others|different)\b", text or "", re.I))
+
+
+def answer_events(messages, homes=None):
     key = load_key()
     if not key:
         yield {"type": "error", "text": "The assistant is not available right now."}
@@ -436,15 +540,21 @@ def answer_events(messages):
     if not contents or contents[-1]["role"] != "user":
         yield {"type": "error", "text": "Type the customer's requirement first."}
         return
+    remembered, remembered_note = prior_homes(homes)
+    follow_up = bool(remembered) and not wants_new_shortlist(contents[-1]["parts"][0]["text"])
     allowed = {row["reg"] for row in window_rows()}
     names = {row.get("reg"): spoken_name(row.get("name")) for row in load_inventory()}
-    yield {"type": "status", "text": "Looking through homes handing over in the next 3 months."}
+    if follow_up:
+        yield {"type": "status", "text": "Looking back at the homes already suggested."}
+    else:
+        yield {"type": "status", "text": "Looking through homes handing over in the next 3 months."}
     picks = []
     reply = ""
     proposals = []
+    visit = []
     for round_index in range(4):
         payload = gemini(key, {
-            "systemInstruction": {"parts": [{"text": SYSTEM}]},
+            "systemInstruction": {"parts": [{"text": SYSTEM + remembered_note}]},
             "contents": contents,
             "tools": TOOLS,
             "generationConfig": {"temperature": 0.2},
@@ -466,13 +576,15 @@ def answer_events(messages):
             name = call.get("name") or ""
             args = call.get("args") or {}
             result = call_tool(name, args)
+            if name == "search_inventory":
+                visit = result.get("projects") or []
             spoken = tool_status(name, args, result)
-            if spoken:
+            if spoken and not (follow_up and name == "search_inventory"):
                 yield {"type": "status", "text": spoken}
             responses.append({"functionResponse": {"name": name, "response": result}})
         contents.append({"role": "user", "parts": responses})
-        if round_index < 3:
-            yield {"type": "status", "text": "Choosing the closest matches."}
+        if round_index < 3 and not follow_up:
+            yield {"type": "status", "text": "Lining up a few homes for a site visit."}
     else:
         reply = "I could not finish that. Please ask again."
     clean_picks = []
@@ -490,7 +602,38 @@ def answer_events(messages):
             "reason": str(pick.get("reason") or "")[:280],
             "group": group,
         })
-    clean_picks = clean_picks[:5]
+    clean_picks = clean_picks[:VISIT]
+    have = {pick["reg"] for pick in clean_picks}
+    added = 0
+    for row in visit:
+        if len(clean_picks) >= min(VISIT, len(visit)):
+            break
+        if row.get("reg") in have:
+            continue
+        clean_picks.append({
+            "reg": row["reg"],
+            "reason": str(row.get("why") or "")[:280],
+            "group": row.get("group") if row.get("group") in {"priced", "unpriced"} else "unpriced",
+        })
+        have.add(row["reg"])
+        added += 1
+    if follow_up and remembered:
+        by_reg = {pick["reg"]: pick for pick in clean_picks}
+        clean_picks = []
+        for home in remembered:
+            if home["reg"] not in allowed:
+                continue
+            kept = by_reg.get(home["reg"])
+            clean_picks.append(kept or {
+                "reg": home["reg"],
+                "reason": home["reason"] or "Already suggested for this customer.",
+                "group": "unpriced",
+            })
+        added = 0
+    if added and reply and not follow_up:
+        reply = reply.rstrip() + " A few nearby homes are included, so there is a choice for the site visit."
+    elif not reply:
+        reply = "Here are a few homes to visit. They hand over in the next 3 months."
     clean_proposals = []
     for proposal in proposals[:4]:
         cleaned = clean_proposal(proposal)
@@ -506,7 +649,7 @@ def answer_events(messages):
     asking = load_asking()
     notes = load_notes()
     looked = 0
-    for pick in clean_picks:
+    for pick in [] if follow_up else clean_picks:
         reg = pick["reg"]
         if prices_of(reg, asking) or note_prices(notes, reg):
             continue

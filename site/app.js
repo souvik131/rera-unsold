@@ -1321,6 +1321,8 @@ const NOTE_LABEL = {
 
 function paintAsk() {
   const log = document.getElementById("ask-log");
+  const previous = log.scrollTop;
+  const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 140;
   log.innerHTML = askThread.map((message, index) => {
     if (message.role === "user") {
       return `<div class="ask-msg user"><p>${escapeHtml(message.text)}</p></div>`;
@@ -1343,8 +1345,23 @@ function paintAsk() {
       return `<div class="ask-proposal"><p>${escapeHtml(label)}</p>${button}${saved ? `<p>${escapeHtml(saved)}</p>` : ""}</div>`;
     }).join("");
     const answer = message.text ? `<p>${escapeHtml(message.text)}</p>` : "";
-    return `<div class="ask-msg">${now}${trail ? `<ul class="ask-steps">${trail}</ul>` : ""}${answer}<div class="ask-cards">${cards}${proposals}</div></div>`;
+    return `<div class="ask-msg">${trail ? `<ul class="ask-steps">${trail}</ul>` : ""}${now}${answer}<div class="ask-cards">${cards}${proposals}</div></div>`;
   }).join("");
+  log.scrollTop = nearBottom ? log.scrollHeight : previous;
+}
+
+function homesOnTheTable() {
+  const last = [...askThread].reverse().find((message) => message.role === "assistant" && message.picks && message.picks.length);
+  if (!last) return [];
+  return last.picks.map((pick) => {
+    const row = data.find((item) => item.reg === pick.reg);
+    return {
+      reg: pick.reg,
+      name: row ? row.name : "Home",
+      area: row ? (row.area || row.location || "") : "",
+      reason: pick.reason || "",
+    };
+  });
 }
 
 function addStep(message, text) {
@@ -1430,19 +1447,30 @@ document.getElementById("ask-form").addEventListener("submit", async (event) => 
   const text = input.value.trim();
   if (!text) return;
   input.value = "";
+  const homes = homesOnTheTable();
+  const followUp = homes.length > 0 && !/\b(bhk|lakh|crore|budget|under|near|around|another|others|different)\b/i.test(text);
   askThread.push({ role: "user", text });
-  const reply = { role: "assistant", text: "", picks: [], proposals: [], steps: ["Looking through homes handing over in the next 3 months."], pending: true };
+  const reply = {
+    role: "assistant",
+    text: "",
+    picks: [],
+    proposals: [],
+    steps: [followUp ? "Looking back at the homes already suggested." : "Looking through homes handing over in the next 3 months."],
+    pending: true,
+  };
   askThread.push(reply);
   paintAsk();
   const send = document.getElementById("ask-send");
   send.disabled = true;
   send.textContent = "Working";
   try {
+    const history = askThread.filter((message) => message !== reply && (message.role === "user" || message.text));
     const res = await fetch("/api/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        messages: askThread.filter((message) => message.role === "user" || message.text).map((message) => ({ role: message.role, text: message.text })),
+        messages: history.map((message) => ({ role: message.role, text: message.text })),
+        homes,
       }),
     });
     if (!res.ok || !res.body) {

@@ -74,9 +74,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def ask_events(self, messages):
+    def ask_events(self, messages, homes=None):
         try:
-            yield from desk.answer_events(messages)
+            yield from desk.answer_events(messages, homes)
         except Exception as exc:
             print(f"ask failed {type(exc).__name__}: {str(exc)[:200]}", flush=True)
             yield {"type": "error", "text": "Something went wrong while looking that up. Please try again."}
@@ -175,7 +175,8 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(messages, list):
                 self.send_json(400, {"error": "Send the customer's requirement."})
                 return
-            self.send_events(self.ask_events(messages))
+            homes = data.get("homes") if isinstance(data.get("homes"), list) else []
+            self.send_events(self.ask_events(messages, homes))
             return
         if path == "/api/notes":
             if not self.same_origin() or not self.caller():
