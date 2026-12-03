@@ -24,20 +24,22 @@ KINDS = {"price", "brochure", "geo", "site", "floor", "vastu", "video", "photo"}
 TAGS = {"project", "flat", "builder"}
 
 SYSTEM = """You are the Parramato assistant for a broker in Guwahati.
+Read what the customer wants and answer that. Bedroom, budget, place, handover, size, and anything else they said come first.
 Recommend only projects returned by search_inventory. Those projects hand over within the next 3 months.
 Never invent a project, a price, a floor, or a facing.
-Match the customer's bedroom, budget, and place first. Then rank by location, popularity, and risk, weighted to what the customer asked for. Pass that emphasis as focus.
-Higher location and higher popularity are better. Lower risk is better. Do not prefer a home because the land is free or there is no case, and do not mention land or cases.
-The search result is a short list for a site visit. Recommend every home in it, usually four. Never stop at one when more were returned. Say which are in the place the customer asked for and which are nearby. Lead each reason with the score they cared about most, and mention the other two as well.
-When a budget is given, put projects with an asking price inside that budget in group "priced". Put projects that fit but have no price in group "unpriced". Leave out projects whose known price is entirely above the budget.
-Use calculate when the broker asks for an EMI or a price per square foot.
+Pass need as their requirement in a short phrase. Pass bhk, budget_max, and area when they stated them.
+Location, popularity, and risk are extra judgement, not the answer. Mention one only when the customer asked about the neighbourhood, how popular a home is, or how safe the project is. Higher location and higher popularity are better. Lower risk is better.
+Do not prefer a home because the land is free or there is no case, and do not mention land or cases.
+The search result is a few homes for a site visit. Recommend all of them. For each one, say how it fits what the customer asked, including when it is nearby rather than in the place they named.
+When a budget is given, put projects with an asking price inside that budget in group "priced". Put projects that fit but have no price in group "unpriced". Leave out projects whose known price is entirely above the budget. Do not treat a missing price as cheap.
+Use calculate when the broker asks for an EMI or a price per square foot, and put the result in the reply.
 When the broker states a fact to remember, add a proposal. Do not say it has been saved.
-Write reply for a broker. Use plain words. Do not mention tools, groups, filings, or registration numbers. Include the monthly payment when you calculated one, and say when a price is not published.
+Write for a broker, in plain words. Do not mention tools, groups, filings, or registration numbers.
 Reply with JSON only:
-{"reply":"short answer","picks":[{"reg":"","reason":"one sentence","group":"priced"}],"proposals":[{"tag":"project","reg":"","builder":"","kind":"price","text":"","url":"","amount":null,"bhk":"","floor":"","facing":""}]}
+{"reply":"short answer to what the customer asked","picks":[{"reg":"","reason":"how this home fits what they asked","group":"priced"}],"proposals":[{"tag":"project","reg":"","builder":"","kind":"price","text":"","url":"","amount":null,"bhk":"","floor":"","facing":""}]}
 kind is one of price, brochure, geo, site, floor, vastu, video, photo.
 tag is project, flat, or builder. A floor, facing, vastu, or a price for one home uses tag flat.
-If homes were already suggested, a follow-up is about those homes. Answer the question and return the same registrations. Do not search again unless the broker changes the bedroom, the budget, or the place.
+If homes were already suggested, a follow-up is about those homes. Answer the question they just asked and return the same registrations. Do not search again unless the requirement changed.
 """
 
 
@@ -334,21 +336,18 @@ def project_risk(row):
     return min(100, score)
 
 
-def parse_focus(focus, area):
+def parse_focus(focus, area=None):
     text = str(focus or "").lower()
     found = []
     for key, words in (
-        ("location", ("location", "place", "near", "neighbourhood", "neighborhood")),
+        ("location", ("location", "neighbourhood", "neighborhood")),
         ("popularity", ("popular", "demand", "selling")),
         ("risk", ("risk", "safe", "safer")),
     ):
         spots = [text.find(word) for word in words if word in text]
         if spots:
             found.append((min(spots), key))
-    named = [key for _, key in sorted(found)]
-    if area and "location" not in named:
-        named.append("location")
-    return named or ["location", "popularity", "risk"]
+    return [key for _, key in sorted(found)]
 
 
 def focus_weights(named):
@@ -368,7 +367,7 @@ def fit_score(row, weights, lat, lng):
     score = weights["location"] * location + weights["popularity"] * popularity + weights["risk"] * risk
     if lat is not None:
         dist = haversine(lat, lng, row.get("lat"), row.get("lng"))
-        per_km = 8 if weights["location"] >= 3 else 3
+        per_km = 8 if "location" in weights and weights["location"] >= 3 else 6
         score -= (dist if dist is not None else 25) * per_km
     return score
 
@@ -406,15 +405,25 @@ def score_line(row, key):
 
 
 def visit_why(row, named):
-    where = row.get("where") or (f"In {row['area']}" if row.get("area") else "In Guwahati")
-    order = list(named) + [key for key in ("location", "popularity", "risk") if key not in named]
-    bits = [line for key in order if (line := score_line(row, key))]
-    sentence = where
-    if bits:
-        sentence += ". " + ", ".join(bits)
-    if not row.get("prices"):
-        sentence += ". The asking price is not published"
-    return sentence + "."
+    bits = [row.get("where") or (f"In {row['area']}" if row.get("area") else "In Guwahati")]
+    beds = sorted({unit["bhk"] for unit in row.get("units") or [] if unit.get("bhk")}, key=lambda bed: int(bed) if str(bed).isdigit() else 99)
+    if beds:
+        bits.append(", ".join(f"{bed} BHK" for bed in beds))
+    if row.get("handover"):
+        bits.append(f"handover {row['handover']}")
+    if row.get("built") is not None:
+        bits.append(f"about {row['built']}% built")
+    prices = [price for price in row.get("prices") or [] if price.get("min") is not None]
+    if prices:
+        low = min(price["min"] for price in prices)
+        bits.append(f"asking price from {money_words(low)}")
+    else:
+        bits.append("the asking price is not published")
+    for key in named:
+        line = score_line(row, key)
+        if line:
+            bits.append(line)
+    return ". ".join(bits) + "."
 
 
 def search_inventory(args):
@@ -520,14 +529,15 @@ TOOLS = [{
     "functionDeclarations": [
         {
             "name": "search_inventory",
-            "description": "A few homes handing over in the next 3 months, for a site visit. Includes nearby homes when the exact place has only one or two. Recommend every home returned.",
+            "description": "Homes handing over in the next 3 months that fit what the customer asked, for a site visit. Includes nearby homes when the named place has only one or two. Recommend every home returned, and explain how each one fits the requirement.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "bhk": {"type": "string", "description": "1, 2, 3, 4, or 5 for five or more. Empty for any."},
                     "budget_max": {"type": "number", "description": "Maximum asking price in rupees."},
-                    "area": {"type": "string", "description": "Locality words such as Beltola or Six Mile."},
-                    "focus": {"type": "string", "description": "What the customer asked to weigh, in their words, using location, popularity, and risk. A named place counts as location. Popular means popularity. Low risk or safe means risk. Put the strongest one first."},
+                    "need": {"type": "string", "description": "The customer's requirement in their own terms, such as 2 BHK under 70 lakh near Beltola."},
+                    "area": {"type": "string", "description": "Locality words such as Beltola or Six Mile, only if the customer named a place."},
+                    "focus": {"type": "string", "description": "Only if the customer specifically asked about the neighbourhood, popularity, or risk. Use location, popularity, or risk. Leave empty otherwise. A named place is the area, not a request for the location score."},
                 },
             },
         },
@@ -598,14 +608,28 @@ def search_status(args, result):
     count = len(projects)
     homes = "home" if count == 1 else "homes"
     area = str(args.get("area") or "").strip()
+    need = str(args.get("need") or "").strip().rstrip(".")
+    if not need:
+        parts = []
+        bhk = str(args.get("bhk") or "").strip()
+        if bhk:
+            parts.append(f"a {bhk} BHK")
+        if args.get("budget_max") not in (None, ""):
+            parts.append(f"under {money_words(args.get('budget_max'))}")
+        if area:
+            parts.append(f"around {area.title()}")
+        need = " ".join(parts)
     nearby = sum(1 for project in projects if project.get("near"))
-    named = parse_focus(args.get("focus"), area)
-    labels = {"location": "location", "popularity": "popularity", "risk": "lower risk"}
-    basis = " and ".join(labels[key] for key in named)
+    place = ""
     if area and nearby:
         here = count - nearby
-        return f"{count} {homes} to visit. {here} in {area.title()}, and {nearby} nearby. Ordered by {basis}, as the customer asked."
-    return f"{count} {homes} to visit, ordered by {basis}, as the customer asked."
+        if here:
+            place = f" {here} in {area.title()}, and {nearby} nearby."
+        else:
+            place = f" None are in {area.title()} itself, so these are nearby."
+    if need:
+        return f"{count} {homes} to visit for {need}.{place}"
+    return f"{count} {homes} to visit.{place}"
 
 
 def calculate_status(args, result):
