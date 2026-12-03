@@ -1308,26 +1308,83 @@ function openProject(reg) {
   if (row) row.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
+const NOTE_LABEL = {
+  price: "Asking price",
+  brochure: "Brochure",
+  geo: "Location",
+  site: "Site note",
+  floor: "Floor and facing",
+  vastu: "Vastu",
+  video: "Video",
+  photo: "Photos",
+};
+
 function paintAsk() {
   const log = document.getElementById("ask-log");
   log.innerHTML = askThread.map((message, index) => {
     if (message.role === "user") {
       return `<div class="ask-msg user"><p>${escapeHtml(message.text)}</p></div>`;
     }
+    const steps = message.steps || [];
+    const done = message.pending ? steps.slice(0, -1) : steps;
+    const current = message.pending ? steps[steps.length - 1] : "";
+    const trail = done.map((step) => `<li>${escapeHtml(step)}</li>`).join("");
+    const now = current ? `<p class="ask-now">${escapeHtml(current)}</p>` : "";
     const cards = (message.picks || []).map((pick) => {
       const row = data.find((item) => item.reg === pick.reg);
-      const title = row ? row.name : pick.reg;
+      const title = row ? row.name : "Home";
       const where = row ? ` · ${row.area || row.location || ""}` : "";
-      return `<div class="ask-card"><p><strong>${escapeHtml(title)}</strong>${escapeHtml(where)}</p><p>${escapeHtml(pick.reason || "")}</p><button type="button" data-open="${escapeHtml(pick.reg)}">Open on the desk</button></div>`;
+      return `<div class="ask-card"><p><strong>${escapeHtml(title)}</strong>${escapeHtml(where)}</p><p>${escapeHtml(pick.reason || "")}</p><button type="button" data-open="${escapeHtml(pick.reg)}">Open this home</button></div>`;
     }).join("");
     const proposals = (message.proposals || []).map((proposal, proposalIndex) => {
-      const saved = proposal.saved ? "Saved." : "";
-      const label = [proposal.kind, proposal.bhk && `${proposal.bhk} BHK`, proposal.floor && `floor ${proposal.floor}`, proposal.facing, proposal.amount && rupee(proposal.amount), proposal.text].filter(Boolean).join(", ");
-      const button = proposal.saved ? "" : `<button type="button" data-save="${index}:${proposalIndex}">Save this</button>`;
-      return `<div class="ask-proposal"><p>${escapeHtml(label)}</p>${button}<p>${escapeHtml(saved)}</p></div>`;
+      const saved = proposal.saved ? "Kept." : "";
+      const label = [NOTE_LABEL[proposal.kind] || "Note", proposal.bhk && `${proposal.bhk} BHK`, proposal.floor && `floor ${proposal.floor}`, proposal.facing, proposal.amount && rupee(proposal.amount), proposal.text].filter(Boolean).join(". ");
+      const button = proposal.saved ? "" : `<button type="button" data-save="${index}:${proposalIndex}">Keep this</button>`;
+      return `<div class="ask-proposal"><p>${escapeHtml(label)}</p>${button}${saved ? `<p>${escapeHtml(saved)}</p>` : ""}</div>`;
     }).join("");
-    return `<div class="ask-msg"><p>${escapeHtml(message.text || "")}</p><div class="ask-cards">${cards}${proposals}</div></div>`;
+    const answer = message.text ? `<p>${escapeHtml(message.text)}</p>` : "";
+    return `<div class="ask-msg">${now}${trail ? `<ul class="ask-steps">${trail}</ul>` : ""}${answer}<div class="ask-cards">${cards}${proposals}</div></div>`;
   }).join("");
+}
+
+function addStep(message, text) {
+  if (!text || message.steps[message.steps.length - 1] === text) return;
+  message.steps.push(text);
+}
+
+async function readAsk(res, message) {
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    buffer += decoder.decode(chunk.value, { stream: true });
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop();
+    for (const part of parts) {
+      const line = part.split("\n").filter((item) => item.startsWith("data:")).map((item) => item.slice(5).trim()).join("");
+      if (!line) continue;
+      const event = JSON.parse(line);
+      if (event.type === "status") addStep(message, event.text);
+      if (event.type === "answer") {
+        message.text = event.reply || "";
+        message.picks = event.picks || [];
+      }
+      if (event.type === "proposal" && event.proposal) message.proposals.push(event.proposal);
+      if (event.type === "error") {
+        message.text = event.text || "Something went wrong. Please try again.";
+        message.pending = false;
+      }
+      if (event.type === "done") message.pending = false;
+      paintAsk();
+    }
+  }
+  if (message.pending) {
+    message.pending = false;
+    if (!message.text) message.text = "The answer stopped before it finished. Please try again.";
+    paintAsk();
+  }
 }
 
 document.getElementById("tab-ask").addEventListener("click", () => showDesk("ask"));
@@ -1374,21 +1431,34 @@ document.getElementById("ask-form").addEventListener("submit", async (event) => 
   if (!text) return;
   input.value = "";
   askThread.push({ role: "user", text });
+  const reply = { role: "assistant", text: "", picks: [], proposals: [], steps: ["Looking through homes handing over in the next 3 months."], pending: true };
+  askThread.push(reply);
   paintAsk();
   const send = document.getElementById("ask-send");
   send.disabled = true;
+  send.textContent = "Working";
   try {
     const res = await fetch("/api/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: askThread.map((message) => ({ role: message.role, text: message.text })) }),
+      body: JSON.stringify({
+        messages: askThread.filter((message) => message.role === "user" || message.text).map((message) => ({ role: message.role, text: message.text })),
+      }),
     });
-    const payload = await res.json();
-    if (!res.ok) throw new Error(payload.error || "The assistant could not answer.");
-    askThread.push({ role: "assistant", text: payload.reply, picks: payload.picks || [], proposals: payload.proposals || [] });
+    if (!res.ok || !res.body) {
+      let reason = "The assistant could not answer. Please try again.";
+      try {
+        const payload = await res.json();
+        if (payload.error) reason = payload.error;
+      } catch (err) {}
+      throw new Error(reason);
+    }
+    await readAsk(res, reply);
   } catch (error) {
-    askThread.push({ role: "assistant", text: error.message, picks: [], proposals: [] });
+    reply.pending = false;
+    reply.text = error.message;
+    paintAsk();
   }
   send.disabled = false;
-  paintAsk();
+  send.textContent = "Ask";
 });

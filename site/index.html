@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=36">
+  <link rel="stylesheet" href="styles.css?v=37">
   <script>
     (function () {
       var c = localStorage.getItem("parramato-theme") || "system";
@@ -54,7 +54,7 @@
   </div>
   <section id="ask" class="ask">
     <h1>Ask for a customer</h1>
-    <p class="ask-note">Homes whose filed handover is in the next 3 months. A price, floor, facing, vastu note, brochure, video, or photo is saved only when you confirm it.</p>
+    <p class="ask-note">Homes handing over in the next 3 months. A price or a note is kept only when you confirm it.</p>
     <div class="ask-examples">
       <button type="button" data-example="2 BHK under 70 lakh near Beltola. What is the EMI at 8.5% for 20 years on 60 lakh?">2 BHK under 70 lakh</button>
       <button type="button" data-example="Lowest risk homes handing over in the next 3 months.">Lowest risk</button>
@@ -146,7 +146,7 @@
   <script src="maps-key.js"></script>
   <script src="inventory.js?v=12"></script>
   <script src="theme.js?v=2"></script>
-  <script src="app.js?v=41"></script>
+  <script src="app.js?v=42"></script>
   <script>
     fetch("/api/me").then(function (res) {
       return res.ok ? res.json() : null;

@@ -74,6 +74,25 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def ask_events(self, messages):
+        try:
+            yield from desk.answer_events(messages)
+        except Exception as exc:
+            print(f"ask failed {type(exc).__name__}: {str(exc)[:200]}", flush=True)
+            yield {"type": "error", "text": "Something went wrong while looking that up. Please try again."}
+
+    def send_events(self, events):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Accel-Buffering", "no")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        for event in events:
+            line = "data: " + json.dumps(event, ensure_ascii=False) + "\n\n"
+            self.wfile.write(line.encode())
+            self.wfile.flush()
+
     def send_html(self, code, body):
         data = body.encode()
         self.send_response(code)
@@ -156,10 +175,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(messages, list):
                 self.send_json(400, {"error": "Send the customer's requirement."})
                 return
-            try:
-                self.send_json(200, desk.answer(messages))
-            except Exception as exc:
-                self.send_json(502, {"error": str(exc)[:240]})
+            self.send_events(self.ask_events(messages))
             return
         if path == "/api/notes":
             if not self.same_origin() or not self.caller():

@@ -29,6 +29,7 @@ Match the customer's bedroom, budget, and place first. Then prefer land that is 
 When a budget is given, put projects with an asking price inside that budget in group "priced". Put projects that fit but have no price in group "unpriced". Leave out projects whose known price is entirely above the budget.
 Use calculate when the broker asks for an EMI or a price per square foot.
 When the broker states a fact to remember, add a proposal. Do not say it has been saved.
+Write reply for a broker. Use plain words. Do not mention tools, groups, filings, or registration numbers. Include the monthly payment when you calculated one, and say when a price is not published.
 Reply with JSON only:
 {"reply":"short answer","picks":[{"reg":"","reason":"one sentence","group":"priced"}],"proposals":[{"tag":"project","reg":"","builder":"","kind":"price","text":"","url":"","amount":null,"bhk":"","floor":"","facing":""}]}
 kind is one of price, brochure, geo, site, floor, vastu, video, photo.
@@ -350,10 +351,82 @@ def call_tool(name, args):
     return {"error": "Unknown tool"}
 
 
+def money_words(amount):
+    try:
+        amount = float(amount)
+    except (TypeError, ValueError):
+        return ""
+    if amount >= 10000000:
+        text = f"{amount / 10000000:.2f}".rstrip("0").rstrip(".")
+        return f"{text} crore"
+    if amount >= 100000:
+        text = f"{amount / 100000:.1f}".rstrip("0").rstrip(".")
+        return f"{text} lakh"
+    return f"₹{int(amount):,}"
+
+
+def spoken_name(name):
+    name = str(name or "").strip()
+    return name.title() if name.isupper() else name
+
+
+def search_status(args, result):
+    parts = []
+    bhk = str(args.get("bhk") or "").strip()
+    if bhk:
+        parts.append(f"a {bhk} BHK")
+    budget = args.get("budget_max")
+    if budget not in (None, ""):
+        parts.append(f"under {money_words(budget)}")
+    area = str(args.get("area") or "").strip()
+    if area:
+        parts.append(f"around {area}")
+    count = result.get("count", 0)
+    homes = "home" if count == 1 else "homes"
+    if parts:
+        return f"Found {count} {homes} handing over in the next 3 months, with {' '.join(parts)}."
+    return f"Found {count} {homes} handing over in the next 3 months."
+
+
+def calculate_status(args, result):
+    if result.get("emi"):
+        years = args.get("years") or ""
+        rate = args.get("annual_rate_percent") or ""
+        principal = money_words(args.get("principal") or 0)
+        return f"Monthly payment on {principal} at {rate}% for {years} years is ₹{int(result['emi']):,}."
+    if result.get("rupee_per_sqft"):
+        return f"That works out to ₹{int(result['rupee_per_sqft']):,} per square foot."
+    return "That calculation needs a loan amount, interest rate, and years, or a price and size."
+
+
+def tool_status(name, args, result):
+    if name == "search_inventory":
+        return search_status(args, result)
+    if name == "calculate":
+        return calculate_status(args, result)
+    return ""
+
+
 def answer(messages):
+    reply = ""
+    picks = []
+    proposals = []
+    for event in answer_events(messages):
+        if event.get("type") == "answer":
+            reply = event.get("reply") or ""
+            picks = event.get("picks") or []
+        elif event.get("type") == "proposal":
+            proposals.append(event.get("proposal"))
+        elif event.get("type") == "error":
+            raise RuntimeError(event.get("text") or "The assistant could not answer.")
+    return {"reply": reply, "picks": picks, "proposals": proposals}
+
+
+def answer_events(messages):
     key = load_key()
     if not key:
-        raise RuntimeError("The assistant has no Gemini key.")
+        yield {"type": "error", "text": "The assistant is not available right now."}
+        return
     contents = []
     for message in messages[-8:]:
         role = "user" if message.get("role") == "user" else "model"
@@ -361,12 +434,15 @@ def answer(messages):
         if text:
             contents.append({"role": role, "parts": [{"text": text}]})
     if not contents or contents[-1]["role"] != "user":
-        raise RuntimeError("Send the customer's requirement.")
+        yield {"type": "error", "text": "Type the customer's requirement first."}
+        return
     allowed = {row["reg"] for row in window_rows()}
+    names = {row.get("reg"): spoken_name(row.get("name")) for row in load_inventory()}
+    yield {"type": "status", "text": "Looking through homes handing over in the next 3 months."}
     picks = []
     reply = ""
     proposals = []
-    for _ in range(4):
+    for round_index in range(4):
         payload = gemini(key, {
             "systemInstruction": {"parts": [{"text": SYSTEM}]},
             "contents": contents,
@@ -388,11 +464,17 @@ def answer(messages):
         responses = []
         for call in calls:
             name = call.get("name") or ""
-            result = call_tool(name, call.get("args") or {})
+            args = call.get("args") or {}
+            result = call_tool(name, args)
+            spoken = tool_status(name, args, result)
+            if spoken:
+                yield {"type": "status", "text": spoken}
             responses.append({"functionResponse": {"name": name, "response": result}})
         contents.append({"role": "user", "parts": responses})
+        if round_index < 3:
+            yield {"type": "status", "text": "Choosing the closest matches."}
     else:
-        reply = "I could not finish that lookup."
+        reply = "I could not finish that. Please ask again."
     clean_picks = []
     seen = set()
     for pick in picks:
@@ -408,86 +490,107 @@ def answer(messages):
             "reason": str(pick.get("reason") or "")[:280],
             "group": group,
         })
+    clean_picks = clean_picks[:5]
     clean_proposals = []
     for proposal in proposals[:4]:
-        if not isinstance(proposal, dict):
-            continue
-        kind = str(proposal.get("kind") or "")
-        tag = str(proposal.get("tag") or "")
-        if kind not in KINDS or tag not in TAGS:
-            continue
-        amount = proposal.get("amount")
-        try:
-            amount = int(amount) if amount not in (None, "") else None
-        except (TypeError, ValueError):
-            amount = None
-        clean_proposals.append({
-            "tag": tag,
-            "reg": str(proposal.get("reg") or ""),
-            "builder": str(proposal.get("builder") or "")[:120],
-            "kind": kind,
-            "text": str(proposal.get("text") or "")[:400],
-            "url": str(proposal.get("url") or "")[:300],
-            "amount": amount,
-            "bhk": clean_bhk(proposal.get("bhk")),
-            "floor": str(proposal.get("floor") or "")[:20],
-            "facing": str(proposal.get("facing") or "")[:20],
-        })
-    web = web_prices(key, clean_picks, allowed)
-    return {"reply": reply or "Here is what matches in the next 3 months.", "picks": clean_picks[:5], "proposals": clean_proposals + web}
-
-
-def web_prices(key, picks, allowed):
+        cleaned = clean_proposal(proposal)
+        if cleaned:
+            clean_proposals.append(cleaned)
+    yield {
+        "type": "answer",
+        "reply": reply or "Here are the homes that hand over in the next 3 months.",
+        "picks": clean_picks,
+    }
+    for proposal in clean_proposals:
+        yield {"type": "proposal", "proposal": proposal}
     asking = load_asking()
     notes = load_notes()
-    found = []
-    for pick in picks:
+    looked = 0
+    for pick in clean_picks:
         reg = pick["reg"]
         if prices_of(reg, asking) or note_prices(notes, reg):
             continue
-        row = next((item for item in load_inventory() if item.get("reg") == reg), None)
-        if row is None or reg not in allowed:
-            continue
-        prompt = (
-            "Search for a public asking price for this exact Guwahati project. "
-            f"Name: {row.get('name')}. Registration: {reg}. "
-            'Reply JSON only: {"amount": number or null, "bhk": "", "note": "one sentence with the source"}. '
-            "amount is rupees. Use null when the result is a different project or a different city."
-        )
-        try:
-            payload = gemini(key, {
-                "contents": [{"parts": [{"text": prompt}]}],
-                "tools": [{"google_search": {}}],
-                "generationConfig": {"temperature": 0},
-            })
-        except RuntimeError:
-            continue
-        parts = ((payload.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
-        text = "\n".join(part.get("text") or "" for part in parts)
-        parsed = parse_json_text(text)
-        amount = parsed.get("amount")
-        try:
-            amount = int(float(amount))
-        except (TypeError, ValueError):
-            continue
-        if amount < 100000:
-            continue
-        found.append({
-            "tag": "flat" if parsed.get("bhk") else "project",
-            "reg": reg,
-            "builder": row.get("promoter") or "",
-            "kind": "price",
-            "text": str(parsed.get("note") or "Asking price seen on the web.")[:400],
-            "url": "",
-            "amount": amount,
-            "bhk": clean_bhk(parsed.get("bhk")),
-            "floor": "",
-            "facing": "",
-            "source": "web",
-        })
-        if len(found) >= 2:
+        if looked >= 2:
             break
-    return found
+        name = names.get(reg) or "this home"
+        yield {"type": "status", "text": f"We don't have an asking price for {name}. Checking public listings."}
+        looked += 1
+        row = next((item for item in load_inventory() if item.get("reg") == reg), None)
+        proposal = public_price(key, row) if row and reg in allowed else None
+        if proposal:
+            yield {"type": "status", "text": f"Found a public asking price for {name}. It is not kept until you confirm it."}
+            yield {"type": "proposal", "proposal": proposal}
+        else:
+            yield {"type": "status", "text": f"No clear public price for {name}, so it stays without a price."}
+    yield {"type": "done"}
+
+
+def clean_proposal(proposal):
+    if not isinstance(proposal, dict):
+        return None
+    kind = str(proposal.get("kind") or "")
+    tag = str(proposal.get("tag") or "")
+    if kind not in KINDS or tag not in TAGS:
+        return None
+    amount = proposal.get("amount")
+    try:
+        amount = int(amount) if amount not in (None, "") else None
+    except (TypeError, ValueError):
+        amount = None
+    return {
+        "tag": tag,
+        "reg": str(proposal.get("reg") or ""),
+        "builder": str(proposal.get("builder") or "")[:120],
+        "kind": kind,
+        "text": str(proposal.get("text") or "")[:400],
+        "url": str(proposal.get("url") or "")[:300],
+        "amount": amount,
+        "bhk": clean_bhk(proposal.get("bhk")),
+        "floor": str(proposal.get("floor") or "")[:20],
+        "facing": str(proposal.get("facing") or "")[:20],
+        "source": proposal.get("source") or "",
+    }
+
+
+def public_price(key, row):
+    reg = row.get("reg")
+    prompt = (
+        "Search for a public asking price for this exact Guwahati project. "
+        f"Name: {row.get('name')}. Registration: {reg}. "
+        'Reply JSON only: {"amount": number or null, "bhk": "", "note": "one sentence with the source"}. '
+        "amount is rupees. Use null when the result is a different project or a different city."
+    )
+    try:
+        payload = gemini(key, {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "tools": [{"google_search": {}}],
+            "generationConfig": {"temperature": 0},
+        })
+    except RuntimeError:
+        return None
+    parts = ((payload.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+    text = "\n".join(part.get("text") or "" for part in parts)
+    parsed = parse_json_text(text)
+    amount = parsed.get("amount")
+    try:
+        amount = int(float(amount))
+    except (TypeError, ValueError):
+        return None
+    if amount < 100000:
+        return None
+    return {
+        "tag": "flat" if parsed.get("bhk") else "project",
+        "reg": reg,
+        "builder": row.get("promoter") or "",
+        "kind": "price",
+        "text": str(parsed.get("note") or "Asking price seen on a public listing.")[:400],
+        "url": "",
+        "amount": amount,
+        "bhk": clean_bhk(parsed.get("bhk")),
+        "floor": "",
+        "facing": "",
+        "source": "web",
+    }
 
 
 def clean_bhk(value):
@@ -499,7 +602,7 @@ def store_note(data, email):
     kind = str(data.get("kind") or "")
     tag = str(data.get("tag") or "")
     if kind not in KINDS or tag not in TAGS:
-        raise ValueError("That note is missing a kind or a tag.")
+        raise ValueError("That note could not be saved.")
     amount = data.get("amount")
     try:
         amount = int(amount) if amount not in (None, "") else None
@@ -522,13 +625,13 @@ def store_note(data, email):
         "at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
     }
     if tag != "builder" and not note["reg"]:
-        raise ValueError("A project or flat note needs the registration number.")
+        raise ValueError("Say which home that note belongs to.")
     if tag != "builder":
         known = {row.get("reg") for row in load_inventory()}
         if note["reg"] not in known:
-            raise ValueError("That registration is not on the desk.")
+            raise ValueError("That home is not in the inventory.")
     if tag == "builder" and not note["builder"]:
-        raise ValueError("A builder note needs the builder's name.")
+        raise ValueError("Say which builder that note belongs to.")
     notes = load_notes()
     notes.append(note)
     save_notes(notes[-400:])
