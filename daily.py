@@ -391,11 +391,6 @@ def main():
         print("address geocode skipped", flush=True)
     CACHE.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(next_state))
-    try:
-        from asking_prices import main as prices_main
-        prices_main()
-    except Exception as exc:
-        print(f"asking prices skipped {type(exc).__name__}", flush=True)
     stamp_read_date(datetime.now(IST))
     if first_run:
         print("baseline saved", flush=True)

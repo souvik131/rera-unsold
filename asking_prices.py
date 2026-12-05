@@ -270,6 +270,14 @@ def write_output(cache):
                 configs.extend(quote["configs"])
             item["configs"] = configs
             projects[reg] = item
+    if not projects and OUT.exists():
+        try:
+            existing = json.loads(OUT.read_text())
+        except json.JSONDecodeError:
+            existing = {}
+        if existing.get("projects"):
+            print("kept the asking prices already on file", flush=True)
+            return
     OUT.write_text(json.dumps({
         "note": "Advertised asking prices. Kept only when the listing RERA number is the filing.",
         "projects": projects,
