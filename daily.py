@@ -225,17 +225,27 @@ def place_missing(rows):
 
 
 def stamp_read_date(when):
+    label = f"read {when.strftime('%-d %B %Y')}"
+    updated = ROOT / "site" / "updated.json"
+    updated.write_text(json.dumps({"read": label[5:]}) + "\n")
     if not PAGE.exists():
         return
     text = PAGE.read_text()
     fresh = re.sub(
         r"read \d{1,2} [A-Z][a-z]+ \d{4}",
-        f"read {when.strftime('%-d %B %Y')}",
+        label,
         text,
         count=1,
     )
     if fresh != text:
         PAGE.write_text(fresh)
+
+
+def page_changed(previous, current):
+    # An empty baseline means that file had not been hashed yet, not that the filing changed.
+    if not previous or not current:
+        return False
+    return previous != current
 
 
 def refresh_rows(force):
@@ -310,7 +320,7 @@ def main():
         row = by_reg.get(reg)
         field_diff = changed_keys(snapshot(row), fields) if row else list(COMPARE_KEYS)
         page_diff = bool(previous) and (
-            previous.get("form") != digest["form"] or previous.get("quarter") != digest["quarter"]
+            page_changed(previous.get("form"), digest["form"]) or page_changed(previous.get("quarter"), digest["quarter"])
         )
         if row is None:
             added.append(reg)
@@ -360,12 +370,15 @@ def main():
         chosen = [by_reg[reg] for reg in changed if reg in by_reg]
         for i, row in enumerate(chosen, 1):
             print(f"reading {i}/{len(chosen)} {row['name']}", flush=True)
-            facts = prepare_one(row)
-            if key:
-                apply_models(facts, key)
-            keep_previous_facts(row, facts)
-            stamp(row, facts)
-            save_inventory(rows)
+            try:
+                facts = prepare_one(row)
+                if key:
+                    apply_models(facts, key)
+                keep_previous_facts(row, facts)
+                stamp(row, facts)
+                save_inventory(rows)
+            except Exception as exc:
+                print(f"read failed {row.get('name')} {type(exc).__name__}", flush=True)
     from handover import main as handover_main
     handover_main()
     rows = load_inventory()
@@ -378,6 +391,11 @@ def main():
         print("address geocode skipped", flush=True)
     CACHE.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(next_state))
+    try:
+        from asking_prices import main as prices_main
+        prices_main()
+    except Exception as exc:
+        print(f"asking prices skipped {type(exc).__name__}", flush=True)
     stamp_read_date(datetime.now(IST))
     if first_run:
         print("baseline saved", flush=True)

@@ -245,6 +245,7 @@ def download(url):
     dest = DOCS / f"{doc_id(url)}.pdf"
     if dest.exists() and dest.stat().st_size > 1000:
         return dest
+    dest.parent.mkdir(parents=True, exist_ok=True)
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=60) as res:
         data = res.read()

@@ -6,3 +6,4 @@ cache/
 site/maps-key.js
 site/geocodes.json
 data/
+site/updated.json

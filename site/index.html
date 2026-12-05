@@ -55,13 +55,14 @@
   <section id="ask" class="ask">
     <div class="ask-head">
       <h1>Ask for a customer</h1>
-      <p class="ask-note">Homes handing over in the next 3 months. A price or a note is kept only when you confirm it.</p>
+      <p class="ask-note">Ask about a customer, a home, a builder, or a number. A note is kept only when you confirm it.</p>
     </div>
     <div id="ask-log" class="ask-log" aria-live="polite"></div>
     <form id="ask-form" class="ask-form">
       <div class="ask-examples">
         <button type="button" data-example="2 BHK under 70 lakh near Beltola. What is the EMI at 8.5% for 20 years on 60 lakh?">2 BHK under 70 lakh</button>
         <button type="button" data-example="Lowest risk homes handing over in the next 3 months.">Lowest risk</button>
+        <button type="button" id="ask-new">New customer</button>
       </div>
       <label class="sr" for="ask-q">Customer requirement</label>
       <textarea id="ask-q" rows="2" placeholder="2 BHK under 70 lakh near Beltola, lower risk, what is the EMI at 8.5% for 20 years?"></textarea>
@@ -148,7 +149,7 @@
   <script src="maps-key.js"></script>
   <script src="inventory.js?v=12"></script>
   <script src="theme.js?v=2"></script>
-  <script src="app.js?v=45"></script>
+  <script src="app.js?v=47"></script>
   <script>
     fetch("/api/me").then(function (res) {
       return res.ok ? res.json() : null;

@@ -1306,7 +1306,19 @@ function pinTable() {
   document.documentElement.style.setProperty("--stick", `${barHeight + stick.getBoundingClientRect().height}px`);
 }
 
+function showReadDate() {
+  const kicker = document.querySelector(".kicker");
+  if (!kicker) return;
+  fetch("updated.json", { cache: "no-store" })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((payload) => {
+      if (payload && payload.read) kicker.textContent = `Assam Real Estate Regulatory Authority · read ${payload.read}`;
+    })
+    .catch(() => {});
+}
+
 render();
+showReadDate();
 pinTable();
 Promise.all([loadGeocodes(), loadPlaces(), loadAsking(), loadBrokerNotes()]).then(() => render());
 setInterval(refreshInventory, 5000);
@@ -1319,6 +1331,46 @@ if (window.ResizeObserver) {
 }
 
 const askThread = [];
+const ASK_STORE = "parramato-ask-v1";
+
+function conversationId(fresh) {
+  if (fresh) {
+    const id = crypto.randomUUID();
+    sessionStorage.setItem("parramato-chat", id);
+    return id;
+  }
+  let id = sessionStorage.getItem("parramato-chat");
+  if (!id) {
+    id = crypto.randomUUID();
+    sessionStorage.setItem("parramato-chat", id);
+  }
+  return id;
+}
+
+function rememberAsk() {
+  const messages = askThread.filter((message) => !message.pending).map((message) => ({
+    role: message.role,
+    text: message.text || "",
+    picks: message.picks || [],
+  }));
+  localStorage.setItem(ASK_STORE, JSON.stringify({ id: conversationId(), messages }));
+}
+
+function showStoredAsk(messages) {
+  askThread.splice(0, askThread.length);
+  for (const message of messages || []) {
+    if (!message || (message.role !== "user" && message.role !== "assistant")) continue;
+    askThread.push({
+      role: message.role,
+      text: message.text || "",
+      picks: message.picks || [],
+      proposals: [],
+      steps: [],
+      pending: false,
+    });
+  }
+  paintAsk();
+}
 
 function showDesk(which) {
   document.body.dataset.desk = which;
@@ -1493,7 +1545,11 @@ async function readAsk(res, message) {
         message.text = event.text || "Something went wrong. Please try again.";
         message.pending = false;
       }
-      if (event.type === "done") message.pending = false;
+      if (event.type === "done") {
+        message.pending = false;
+        if (event.conversation) sessionStorage.setItem("parramato-chat", event.conversation);
+        rememberAsk();
+      }
       paintAsk();
     }
   }
@@ -1536,9 +1592,18 @@ document.getElementById("ask-log").addEventListener("click", async (event) => {
 
 document.querySelectorAll(".ask-examples button").forEach((button) => {
   button.addEventListener("click", () => {
+    if (!button.dataset.example) return;
     document.getElementById("ask-q").value = button.dataset.example;
     document.getElementById("ask-form").requestSubmit();
   });
+});
+
+document.getElementById("ask-new").addEventListener("click", () => {
+  conversationId(true);
+  askThread.splice(0, askThread.length);
+  rememberAsk();
+  paintAsk();
+  document.getElementById("ask-q").focus();
 });
 
 document.getElementById("ask-form").addEventListener("submit", async (event) => {
@@ -1548,14 +1613,13 @@ document.getElementById("ask-form").addEventListener("submit", async (event) => 
   if (!text) return;
   input.value = "";
   const homes = homesOnTheTable();
-  const followUp = homes.length > 0 && !/\b(bhk|lakh|crore|budget|under|near|around|another|others|different)\b/i.test(text);
   askThread.push({ role: "user", text });
   const reply = {
     role: "assistant",
     text: "",
     picks: [],
     proposals: [],
-    steps: [followUp ? "Looking back at the homes already suggested." : "Looking through homes handing over in the next 3 months."],
+    steps: ["Reading the conversation."],
     pending: true,
   };
   askThread.push(reply);
@@ -1569,7 +1633,12 @@ document.getElementById("ask-form").addEventListener("submit", async (event) => 
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        messages: history.map((message) => ({ role: message.role, text: message.text })),
+        conversation: conversationId(),
+        messages: history.map((message) => ({
+          role: message.role,
+          text: message.text,
+          picks: message.picks || [],
+        })),
         homes,
       }),
     });
@@ -1590,3 +1659,29 @@ document.getElementById("ask-form").addEventListener("submit", async (event) => 
   send.disabled = false;
   send.textContent = "Ask";
 });
+
+(function restoreAsk() {
+  let stored = null;
+  try {
+    stored = JSON.parse(localStorage.getItem(ASK_STORE) || "null");
+  } catch (err) {
+    stored = null;
+  }
+  if (stored && stored.id && Array.isArray(stored.messages) && stored.messages.length) {
+    sessionStorage.setItem("parramato-chat", stored.id);
+    showStoredAsk(stored.messages);
+  }
+  const id = sessionStorage.getItem("parramato-chat");
+  if (!id) return;
+  fetch("/api/ask", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ restore: true, conversation: id }),
+  }).then((res) => (res.ok ? res.json() : null)).then((payload) => {
+    if (!payload || !Array.isArray(payload.messages)) return;
+    if (payload.messages.length <= askThread.length) return;
+    if (payload.conversation) sessionStorage.setItem("parramato-chat", payload.conversation);
+    showStoredAsk(payload.messages);
+    rememberAsk();
+  }).catch(() => {});
+})();

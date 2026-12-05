@@ -232,6 +232,23 @@ def window_rows():
     return rows
 
 
+def catalog_rows(include_flagged=False):
+    asking = load_asking()
+    notes = load_notes()
+    rows = []
+    for row in load_inventory():
+        if row.get("duplicate"):
+            continue
+        if row.get("flag") and not include_flagged:
+            continue
+        item = brief(row, asking, notes)
+        item["flag"] = row.get("flag") or ""
+        item["builder_n"] = row.get("builder_n") or 0
+        item["builder_oc"] = row.get("builder_oc") or 0
+        rows.append(item)
+    return rows
+
+
 def overlaps_budget(prices, budget_max):
     if budget_max is None:
         return True
@@ -879,146 +896,15 @@ def wants_new_shortlist(text):
     return bool(re.search(r"\b(bhk|lakh|crore|budget|under|near|around|another|others|different)\b", text or "", re.I))
 
 
-def answer_events(messages, homes=None):
-    key = load_key()
-    if not key:
-        yield {"type": "error", "text": "The assistant is not available right now."}
-        return
-    contents = []
-    for message in messages[-8:]:
-        role = "user" if message.get("role") == "user" else "model"
-        text = str(message.get("text") or "").strip()
-        if text:
-            contents.append({"role": role, "parts": [{"text": text}]})
-    if not contents or contents[-1]["role"] != "user":
-        yield {"type": "error", "text": "Type the customer's requirement first."}
-        return
-    remembered, remembered_note = prior_homes(homes)
-    follow_up = bool(remembered) and not wants_new_shortlist(contents[-1]["parts"][0]["text"])
-    allowed = {row["reg"] for row in window_rows()}
-    names = {row.get("reg"): spoken_name(row.get("name")) for row in load_inventory()}
-    if follow_up:
-        yield {"type": "status", "text": "Looking back at the homes already suggested."}
-    else:
-        yield {"type": "status", "text": "Looking through homes handing over in the next 3 months."}
-    picks = []
-    reply = ""
-    proposals = []
-    visit = []
-    for round_index in range(4):
-        payload = gemini(key, {
-            "systemInstruction": {"parts": [{"text": SYSTEM + remembered_note}]},
-            "contents": contents,
-            "tools": TOOLS,
-            "generationConfig": {"temperature": 0.2},
-        })
-        candidate = (payload.get("candidates") or [{}])[0]
-        content = candidate.get("content") or {}
-        parts = content.get("parts") or []
-        contents.append({"role": "model", "parts": parts})
-        calls = [part.get("functionCall") for part in parts if part.get("functionCall")]
-        if not calls:
-            text = "\n".join(part.get("text") or "" for part in parts)
-            parsed = parse_json_text(text)
-            reply = str(parsed.get("reply") or "").strip()
-            picks = parsed.get("picks") if isinstance(parsed.get("picks"), list) else []
-            proposals = parsed.get("proposals") if isinstance(parsed.get("proposals"), list) else []
-            break
-        responses = []
-        for call in calls:
-            name = call.get("name") or ""
-            args = call.get("args") or {}
-            result = call_tool(name, args)
-            if name == "search_inventory":
-                visit = result.get("projects") or []
-            spoken = tool_status(name, args, result)
-            if spoken and not (follow_up and name == "search_inventory"):
-                yield {"type": "status", "text": spoken}
-            responses.append({"functionResponse": {"name": name, "response": result}})
-        contents.append({"role": "user", "parts": responses})
-        if round_index < 3 and not follow_up:
-            yield {"type": "status", "text": "Lining up a few homes for a site visit."}
-    else:
-        reply = "I could not finish that. Please ask again."
-    clean_picks = []
-    seen = set()
-    for pick in picks:
-        if not isinstance(pick, dict):
-            continue
-        reg = str(pick.get("reg") or "")
-        if reg not in allowed or reg in seen:
-            continue
-        seen.add(reg)
-        group = pick.get("group") if pick.get("group") in {"priced", "unpriced"} else "unpriced"
-        clean_picks.append({
-            "reg": reg,
-            "reason": str(pick.get("reason") or "")[:280],
-            "group": group,
-        })
-    clean_picks = clean_picks[:VISIT]
-    have = {pick["reg"] for pick in clean_picks}
-    added = 0
-    for row in visit:
-        if len(clean_picks) >= min(VISIT, len(visit)):
-            break
-        if row.get("reg") in have:
-            continue
-        clean_picks.append({
-            "reg": row["reg"],
-            "reason": str(row.get("why") or "")[:280],
-            "group": row.get("group") if row.get("group") in {"priced", "unpriced"} else "unpriced",
-        })
-        have.add(row["reg"])
-        added += 1
-    if follow_up and remembered:
-        by_reg = {pick["reg"]: pick for pick in clean_picks}
-        clean_picks = []
-        for home in remembered:
-            if home["reg"] not in allowed:
-                continue
-            kept = by_reg.get(home["reg"])
-            clean_picks.append(kept or {
-                "reg": home["reg"],
-                "reason": home["reason"] or "Already suggested for this customer.",
-                "group": "unpriced",
-            })
-        added = 0
-    if added and reply and not follow_up:
-        reply = reply.rstrip() + " A few nearby homes are included, so there is a choice for the site visit."
-    elif not reply:
-        reply = "Here are a few homes to visit. They hand over in the next 3 months."
-    clean_proposals = []
-    for proposal in proposals[:4]:
-        cleaned = clean_proposal(proposal)
-        if cleaned:
-            clean_proposals.append(cleaned)
-    yield {
-        "type": "answer",
-        "reply": reply or "Here are the homes that hand over in the next 3 months.",
-        "picks": clean_picks,
-    }
-    for proposal in clean_proposals:
-        yield {"type": "proposal", "proposal": proposal}
-    asking = load_asking()
-    notes = load_notes()
-    looked = 0
-    for pick in [] if follow_up else clean_picks:
-        reg = pick["reg"]
-        if prices_of(reg, asking) or note_prices(notes, reg):
-            continue
-        if looked >= 2:
-            break
-        name = names.get(reg) or "this home"
-        yield {"type": "status", "text": f"We don't have an asking price for {name}. Checking public listings."}
-        looked += 1
-        row = next((item for item in load_inventory() if item.get("reg") == reg), None)
-        proposal = public_price(key, row) if row and reg in allowed else None
-        if proposal:
-            yield {"type": "status", "text": f"Found a public asking price for {name}. It is not kept until you confirm it."}
-            yield {"type": "proposal", "proposal": proposal}
-        else:
-            yield {"type": "status", "text": f"No clear public price for {name}, so it stays without a price."}
-    yield {"type": "done"}
+def answer_events(messages, homes=None, email=None, conversation=None):
+    from agent.run import run
+    yield from run(messages, homes=homes, email=email, conversation=conversation)
+
+
+def conversation_for(email, conversation):
+    from agent.run import load_conversation
+    return load_conversation(email, conversation)
+
 
 
 def clean_proposal(proposal):

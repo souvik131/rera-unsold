@@ -74,9 +74,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def ask_events(self, messages, homes=None):
+    def ask_events(self, messages, homes=None, conversation=None):
         try:
-            yield from desk.answer_events(messages, homes)
+            yield from desk.answer_events(messages, homes, email=self.caller(), conversation=conversation)
         except Exception as exc:
             print(f"ask failed {type(exc).__name__}: {str(exc)[:200]}", flush=True)
             yield {"type": "error", "text": "Something went wrong while looking that up. Please try again."}
@@ -103,7 +103,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def read_json(self):
+    def read_json(self, limit=80000):
         kind = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
         if kind != "application/json":
             return None
@@ -111,7 +111,7 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return None
-        if length < 0 or length > 80000:
+        if length < 0 or length > limit:
             return None
         raw = self.rfile.read(length) if length else b""
         try:
@@ -170,13 +170,19 @@ class Handler(BaseHTTPRequestHandler):
             if not self.same_origin() or not self.caller():
                 self.send_json(401, {"error": "Sign in required."})
                 return
-            data = self.read_json()
-            messages = data.get("messages") if isinstance(data, dict) else None
+            data = self.read_json(300000)
+            if not isinstance(data, dict):
+                self.send_json(400, {"error": "Send the customer's requirement."})
+                return
+            if data.get("restore"):
+                self.send_json(200, desk.conversation_for(self.caller(), data.get("conversation")))
+                return
+            messages = data.get("messages")
             if not isinstance(messages, list):
                 self.send_json(400, {"error": "Send the customer's requirement."})
                 return
             homes = data.get("homes") if isinstance(data.get("homes"), list) else []
-            self.send_events(self.ask_events(messages, homes))
+            self.send_events(self.ask_events(messages, homes, data.get("conversation")))
             return
         if path == "/api/notes":
             if not self.same_origin() or not self.caller():
