@@ -77,7 +77,7 @@ function paintTranscript() {
   rememberAsk();
 }
 
-function stopVoice() {
+function stopVoice(keepStatus) {
   const call = voice.call;
   voice.live = false;
   voice.call = null;
@@ -86,7 +86,7 @@ function stopVoice() {
   voice.userText = "";
   voice.assistantText = "";
   setTalkLabel("Talk", false);
-  voiceStatus("");
+  if (!keepStatus) voiceStatus("");
   paintAsk();
   rememberAsk();
   if (call) call.stop().catch(() => {});
@@ -145,17 +145,21 @@ async function startVoice() {
   });
   call.on("transcript", () => paintTranscript());
   call.on("error", (error) => {
-    voiceStatus(voiceError(error));
-    stopVoice();
+    const text = voiceError(error);
+    stopVoice(true);
+    voiceStatus(text);
   });
-  call.on("call-end", () => {
-    if (voice.live) stopVoice();
+  call.on("call-end", ({ reason } = {}) => {
+    if (!voice.live) return;
+    stopVoice(reason === "failed");
+    if (reason === "failed") voiceStatus("The voice call ended before it connected.");
   });
   try {
     await call.start();
   } catch (error) {
-    voiceStatus(voiceError(error));
-    stopVoice();
+    const text = voiceError(error);
+    stopVoice(true);
+    voiceStatus(text);
   }
 }
 
