@@ -19,6 +19,33 @@ AGENT = ROOT / "agent" / "AGENT.md"
 MAX_ROUNDS = 8
 PICKS = 6
 ID_RE = re.compile(r"^[A-Za-z0-9-]{8,80}$")
+TYPE_RE = re.compile(
+    r"\b(new flats?|rera|under construction|handover|handing over|"
+    r"resale|re-sale|second[- ]hand|"
+    r"rent|rental|lease|"
+    r"commercial|shop|office|"
+    r"land|plot|katha|bigha)\b",
+    re.I,
+)
+SEARCH_RE = re.compile(r"\b(bhk|bedroom|budget|looking for|customer wants|site visit|near|around)\b", re.I)
+CALC_RE = re.compile(r"\b(emi|interest|percent)\b|%", re.I)
+ASK_TYPE = (
+    "What type of property is the customer interested in? "
+    "A new flat, a resale home, resale commercial, a home for rent, commercial for rent, or land."
+)
+
+
+def user_text(messages):
+    return " ".join(str((message or {}).get("text") or "") for message in messages or [] if (message or {}).get("role") == "user")
+
+
+def needs_property_type(messages):
+    latest = str(((messages or [{}])[-1] or {}).get("text") or "")
+    if CALC_RE.search(latest):
+        return False
+    if TYPE_RE.search(user_text(messages)):
+        return False
+    return bool(SEARCH_RE.search(latest))
 
 
 def agent_note():
@@ -739,6 +766,11 @@ def run(messages, homes=None, email=None, conversation=None):
         yield {"type": "error", "text": "Type the customer's requirement first."}
         return
     yield {"type": "status", "text": "Reading the conversation."}
+    if needs_property_type(messages):
+        yield {"type": "answer", "reply": ASK_TYPE, "picks": []}
+        yield {"type": "done", "conversation": conversation}
+        remember(email, conversation, messages, ASK_TYPE, [])
+        return
     system = agent_note() + earlier_note(email, conversation)
     proposals = []
     reply = ""

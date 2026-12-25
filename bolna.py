@@ -129,6 +129,14 @@ def run_tool(name, args, email=""):
         return {"error": "That action is not available."}
     if name == "confirm_note":
         return confirm_note(args, email)
+    if name == "search_homes":
+        kind = str(args.pop("property_type", "") or args.get("kind") or "").strip().lower().replace(" ", "_").replace("-", "_")
+        if kind not in {"new_flat", "new_flats", "rera", "new"}:
+            return {"ask": "What type of property is the customer interested in? A new flat, a resale home, resale commercial, a home for rent, commercial for rent, or land."}
+    if name == "search_listings":
+        import listings
+        if not listings.clean_kind(args.get("kind")):
+            return {"ask": "What type of property is the customer interested in? A new flat, a resale home, resale commercial, a home for rent, commercial for rent, or land."}
     if name == "compare_homes" and isinstance(args.get("regs"), str):
         args["regs"] = [part.strip() for part in args["regs"].split(",") if part.strip()]
     try:

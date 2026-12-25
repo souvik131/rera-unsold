@@ -1,6 +1,6 @@
 # Site visit
 
-Use this when a broker describes a customer and wants homes to go and see.
+Use this when a broker describes a customer who wants a new flat and wants homes to go and see. If the property type is not yet known, do not use this skill. Ask what type of property the customer is interested in.
 
 Call search_homes. Pass only what the customer stated: bhk, budget_max, and area. Set handover to next_3_months. Leave sort empty so a named place comes back closest first, from Google Maps.
 
