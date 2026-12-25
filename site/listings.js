@@ -109,7 +109,9 @@ function listingCard(row) {
       <span>${escapeHtml(bits.join(" · ") || "Details still being filled")}</span>
       <span>${escapeHtml(bookMoney(row.price, row.kind))}${row.negotiable ? " · negotiable" : ""}${mediaBits.length ? ` · ${mediaBits.join(" · ")}` : ""}</span>
     </span>
-    ${callButton(row.id, row.contacts, false)}
+    ${row.archived
+      ? `<button type="button" class="archive-btn" data-archive="${escapeHtml(row.id)}" data-archived="0">Unarchive</button>`
+      : callButton(row.id, row.contacts, false)}
   </div>`;
 }
 
@@ -130,7 +132,7 @@ function paintBook() {
   const rows = book.listings.filter((row) => archived ? row.archived : (!row.archived && row.kind === book.kind));
   const heading = BOOK_KINDS.find(([key]) => key === book.kind)[1];
   const note = archived
-    ? `${rows.length} archived. These stay off the main books until you restore them.`
+    ? `${rows.length} archived. These stay off the main books until you unarchive them.`
     : `${rows.length} on the desk. Add a listing from a WhatsApp note, or fill the form.`;
   panel.innerHTML = `
     <div class="book-head">
@@ -174,7 +176,7 @@ function mediaHtml(items) {
     const src = `/api/media/${encodeURIComponent(item.id)}`;
     const tag = item.tag ? `<span>${escapeHtml(item.tag)}</span>` : "";
     if (item.type === "video") {
-      return `<figure><video src="${src}" controls playsinline></video>${tag}</figure>`;
+      return `<figure><video src="${src}" controls playsinline preload="metadata"></video>${tag}</figure>`;
     }
     return `<figure><a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="${escapeHtml(item.tag || "Photo")}"></a>${tag}</figure>`;
   }).join("")}</div>`;
@@ -257,7 +259,7 @@ function openListing(id) {
   map.hidden = true;
   document.getElementById("home-modal-pin").textContent = row.lat != null ? "Pinned from the listing." : "No pin yet.";
   const archiveBtn = row.archived
-    ? `<button type="button" class="archive-btn" data-archive="${escapeHtml(row.id)}" data-archived="0">Restore listing</button>`
+    ? `<button type="button" class="archive-btn" data-archive="${escapeHtml(row.id)}" data-archived="0">Unarchive listing</button>`
     : `<button type="button" class="archive-btn" data-archive="${escapeHtml(row.id)}" data-archived="1">Archive listing</button>`;
   document.getElementById("home-modal-body").innerHTML = listingFacts(row) + extrasHtml(row.id, row) + archiveBtn;
   modal.hidden = false;
@@ -381,6 +383,13 @@ document.addEventListener("click", (event) => {
     fetchBuilderPhone(fetchPhone.dataset.fetchPhone);
     return;
   }
+  const archive = event.target.closest("[data-archive]");
+  if (archive) {
+    event.preventDefault();
+    event.stopPropagation();
+    setListingArchived(archive.dataset.archive, archive.dataset.archived === "1");
+    return;
+  }
   const card = event.target.closest("[data-listing]");
   if (card) {
     const id = card.dataset.listing;
@@ -389,12 +398,6 @@ document.addEventListener("click", (event) => {
   }
   if (event.target.closest("#book-add")) {
     setTimeout(() => openListingForm(), 0);
-    return;
-  }
-  const archive = event.target.closest("[data-archive]");
-  if (archive) {
-    event.preventDefault();
-    setListingArchived(archive.dataset.archive, archive.dataset.archived === "1");
     return;
   }
   const gps = event.target.closest("[data-gps]");
@@ -491,7 +494,7 @@ async function setListingArchived(id, archived) {
   });
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
-    alert(payload.error || "The listing could not be archived.");
+    alert(payload.error || (archived ? "The listing could not be archived." : "The listing could not be unarchived."));
     return;
   }
   await loadBook();

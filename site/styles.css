@@ -190,6 +190,11 @@ body[data-book-kind]:not([data-book-kind="rera"]) .rera-only { display: none; }
   font: inherit;
   cursor: pointer;
 }
+.listing-card .archive-btn {
+  margin-top: 0;
+  padding: 8px 10px;
+  white-space: nowrap;
+}
 .listing-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .listing-copy span { color: var(--muted); font-size: 12px; }
 .call-btn {
