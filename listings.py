@@ -303,6 +303,9 @@ def public_listing(row):
         "maps_url": row.get("maps_url") or "",
         "contacts": row.get("contacts") or [],
         "media": row.get("media") or [],
+        "omitted_media": row.get("omitted_media") or [],
+        "archived": bool(row.get("archived")),
+        "archived_at": row.get("archived_at") or "",
         "created_at": row.get("created_at") or "",
         "updated_at": row.get("updated_at") or "",
     }
@@ -368,10 +371,15 @@ def listing_from(data, existing=None):
         "maps_url": clean_text(data.get("maps_url") if "maps_url" in data else existing.get("maps_url"), 300),
         "contacts": contacts,
         "media": existing.get("media") or [],
+        "omitted_media": existing.get("omitted_media") or [],
+        "archived": bool(existing.get("archived")),
+        "archived_at": existing.get("archived_at") or "",
         "created_by": existing.get("created_by") or "",
         "created_at": existing.get("created_at") or now(),
         "updated_at": now(),
     }
+    if "omitted_media" in data and isinstance(data.get("omitted_media"), list):
+        row["omitted_media"] = [clean_text(item, 40) for item in data.get("omitted_media") if clean_text(item, 40)]
     return row
 
 
@@ -393,6 +401,21 @@ def store_listing(data, email, require_contact=True):
         rows = [row if item.get("id") == row["id"] else item for item in rows]
     save_listings(rows)
     return public_listing(row)
+
+
+def set_archived(pid, archived):
+    key = listing_key(pid) or str(pid or "")
+    rows = load_listings()
+    for index, row in enumerate(rows):
+        if row.get("id") != key:
+            continue
+        row["archived"] = bool(archived)
+        row["archived_at"] = now() if row["archived"] else ""
+        row["updated_at"] = now()
+        rows[index] = row
+        save_listings(rows)
+        return public_listing(row)
+    raise ValueError("That listing is not on the desk.")
 
 
 def add_contact(pid, contact, email=""):
@@ -460,6 +483,12 @@ def attach_media(pid, filename, content_type, blob, tag="", email=""):
     if not blob or len(blob) > limit:
         raise ValueError("That file is too large." if blob else "The file was empty.")
     data_dir()
+    existing_media = overlay.get("media") or []
+    source_name = Path(filename or "").name
+    if source_name:
+        found = next((item for item in existing_media if Path(item.get("name") or "").name == source_name), None)
+        if found:
+            return found
     media_id = uuid.uuid4().hex[:16]
     path = MEDIA / (media_id + suffix)
     path.write_bytes(blob)
@@ -472,7 +501,7 @@ def attach_media(pid, filename, content_type, blob, tag="", email=""):
         "by": email,
         "at": now(),
     }
-    overlay["media"] = (overlay.get("media") or []) + [item]
+    overlay["media"] = existing_media + [item]
     save_overlay(pid, overlay)
     return item
 
@@ -680,6 +709,8 @@ def search_listings(args=None):
     budget = clean_number(args.get("budget_max"))
     found = []
     for row in load_listings():
+        if row.get("archived"):
+            continue
         if kind and row.get("kind") != kind:
             continue
         if bhk and str(row.get("bhk") or "") != bhk:
@@ -710,6 +741,7 @@ SKIP_TEXT = re.compile(
     r"messages and calls are end-to-end encrypted)",
     re.I,
 )
+OMITTED_RE = re.compile(r"^(video|image|audio) omitted$", re.I)
 LISTING_HINT = re.compile(
     r"\b(bhk|sq\.?\s*ft|sqft|rent|sale|lakh|lac|crore|katha|bigha|plot|land|shop|floor|deposit|\bsd\b)\b",
     re.I,
@@ -755,10 +787,19 @@ def looks_like_listing(text):
 def group_whatsapp(text):
     groups = []
     current = None
+    last = None
     pending_media = []
     pending_maps = ""
     pending_note = []
     idle = 0
+
+    def close_current():
+        nonlocal current, last, idle
+        if current:
+            groups.append(current)
+            last = current
+            current = None
+        idle = 0
     for message in chat_messages(text):
         raw = (message.get("text") or "").replace("\u200e", "")
         files = [Path(name.strip()).name for name in ATTACH_RE.findall(raw)]
@@ -772,13 +813,13 @@ def group_whatsapp(text):
         if maps:
             body = MAPS_RE.sub("", body).strip()
         if looks_like_listing(raw):
-            if current:
-                groups.append(current)
+            close_current()
             bits = pending_note + [body]
             current = {
                 "text": "\n".join(bit for bit in bits if bit),
                 "maps_url": maps or pending_maps,
                 "media": pending_media + files,
+                "omitted_media": [],
             }
             pending_media = []
             pending_maps = ""
@@ -804,9 +845,13 @@ def group_whatsapp(text):
                 pending_note.append(body)
         elif body and not files and not maps and body not in {".", "..", "..."}:
             if re.search(r"^example of\b", body, re.I) and current:
-                groups.append(current)
-                current = None
-                idle = 0
+                close_current()
+                continue
+            omitted = OMITTED_RE.search(body.strip())
+            if omitted:
+                target = current or last
+                if target:
+                    target.setdefault("omitted_media", []).append(omitted.group(1).lower())
                 continue
             if SKIP_TEXT.search(body):
                 continue
@@ -816,23 +861,41 @@ def group_whatsapp(text):
                 pending_maps = ""
                 pending_note = []
             elif idle >= 3:
-                groups.append(current)
-                current = None
-                idle = 0
-    if current:
-        groups.append(current)
+                close_current()
+    close_current()
     return groups
 
 
-def already_imported(raw):
+def find_imported(raw):
     needle = " ".join(str(raw or "").split()).lower()
     if not needle:
-        return False
+        return None
     for row in load_listings():
         existing = " ".join(str(row.get("raw") or "").split()).lower()
         if existing and (existing == needle or existing in needle or needle in existing):
-            return True
-    return False
+            return row
+    return None
+
+
+def already_imported(raw):
+    return find_imported(raw) is not None
+
+
+def attach_group_media(listing_id, group, files, archive, email=""):
+    attached = 0
+    before = len((find_listing(listing_id) or {}).get("media") or [])
+    for filename in group.get("media") or []:
+        member = files.get(Path(filename).name)
+        kind = media_type_for(filename)
+        if not member or not kind:
+            continue
+        try:
+            attach_media(listing_id, Path(filename).name, kind, archive.read(member), "", email or "import")
+        except ValueError:
+            continue
+    after = len((find_listing(listing_id) or {}).get("media") or [])
+    attached = max(0, after - before)
+    return attached
 
 
 def media_type_for(name):
@@ -878,8 +941,21 @@ def import_whatsapp_zip(blob, email=""):
                 files[base] = name
         for group in group_whatsapp(chat):
             raw = group.get("text") or ""
-            if already_imported(raw):
-                skipped.append({"title": raw.splitlines()[0][:80], "reason": "Already on the desk."})
+            existing = find_imported(raw)
+            if existing:
+                listing = public_listing(existing)
+                attached = attach_group_media(listing["id"], group, files, archive, email)
+                if group.get("omitted_media"):
+                    rows = load_listings()
+                    for row in rows:
+                        if row.get("id") == existing.get("id"):
+                            row["omitted_media"] = group.get("omitted_media") or []
+                    save_listings(rows)
+                skipped.append({
+                    "title": listing.get("title") or raw.splitlines()[0][:80],
+                    "reason": "Already on the desk.",
+                    "media": attached,
+                })
                 continue
             try:
                 draft = parse_listing(raw)
@@ -892,22 +968,13 @@ def import_whatsapp_zip(blob, email=""):
                 if pin:
                     draft["lat"], draft["lng"] = pin["lat"], pin["lng"]
             draft["raw"] = raw
+            draft["omitted_media"] = group.get("omitted_media") or []
             try:
                 listing = store_listing(draft, email, require_contact=False)
             except ValueError as exc:
                 skipped.append({"title": draft.get("title") or raw.splitlines()[0][:80], "reason": str(exc)})
                 continue
-            attached = 0
-            for filename in group.get("media") or []:
-                member = files.get(Path(filename).name)
-                kind = media_type_for(filename)
-                if not member or not kind:
-                    continue
-                try:
-                    attach_media(listing["id"], Path(filename).name, kind, archive.read(member), "", email or "import")
-                    attached += 1
-                except ValueError:
-                    continue
+            attached = attach_group_media(listing["id"], group, files, archive, email)
             listing = public_listing(find_listing(listing["id"]))
             imported.append({
                 "id": listing["id"],

@@ -279,6 +279,22 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 self.send_json(400, {"error": str(exc)})
             return
+        if path == "/api/listings/archive":
+            if not self.same_origin() or not self.require_user():
+                if not self.caller():
+                    return
+                self.send_json(403, {"error": "That request was refused."})
+                return
+            data = self.read_json()
+            if not isinstance(data, dict):
+                self.send_json(400, {"error": "Say which listing to archive."})
+                return
+            try:
+                listing = listings.set_archived(data.get("id"), data.get("archived", True))
+                self.send_json(200, {"listing": listing})
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+            return
         if path == "/api/listings/import":
             if not self.same_origin() or not self.require_user():
                 if not self.caller():

@@ -5,6 +5,7 @@ const BOOK_KINDS = [
   ["rent_residential", "Rent homes"],
   ["rent_commercial", "Rent commercial"],
   ["land_sale", "Land sale"],
+  ["archived", "Archived"],
 ];
 
 const MEDIA_TAGS = ["", "bedroom", "bathroom", "kitchen", "living", "balcony", "exterior", "floor", "parking", "other"];
@@ -86,17 +87,27 @@ function listingCard(row) {
     row.floor && `floor ${row.floor}`,
     row.place,
   ].filter(Boolean);
-  const photo = (row.media || []).find((item) => item.type === "photo");
+  const media = row.media || [];
+  const photo = media.find((item) => item.type === "photo");
+  const video = media.find((item) => item.type === "video");
+  const photos = media.filter((item) => item.type === "photo").length;
+  const videos = media.filter((item) => item.type === "video").length;
+  const mediaBits = [
+    photos ? `${photos} photo${photos === 1 ? "" : "s"}` : "",
+    videos ? `${videos} video${videos === 1 ? "" : "s"}` : "",
+  ].filter(Boolean);
   const thumbLabel = row.kind === "land_sale" ? "Land" : (row.kind && row.kind.includes("commercial") ? "Space" : "Home");
   const thumb = photo
     ? `<img src="/api/media/${encodeURIComponent(photo.id)}" alt="">`
-    : `<span>${thumbLabel}</span>`;
+    : video
+      ? `<video src="/api/media/${encodeURIComponent(video.id)}" muted playsinline preload="metadata"></video>`
+      : `<span>${thumbLabel}</span>`;
   return `<div class="listing-card" data-listing="${escapeHtml(row.id)}" role="button" tabindex="0">
     <span class="listing-thumb">${thumb}</span>
     <span class="listing-copy">
       <strong>${escapeHtml(row.title || "Listing")}</strong>
       <span>${escapeHtml(bits.join(" · ") || "Details still being filled")}</span>
-      <span>${escapeHtml(bookMoney(row.price, row.kind))}${row.negotiable ? " · negotiable" : ""}</span>
+      <span>${escapeHtml(bookMoney(row.price, row.kind))}${row.negotiable ? " · negotiable" : ""}${mediaBits.length ? ` · ${mediaBits.join(" · ")}` : ""}</span>
     </span>
     ${callButton(row.id, row.contacts, false)}
   </div>`;
@@ -105,6 +116,7 @@ function listingCard(row) {
 function paintBook() {
   paintBookTabs();
   const rera = book.kind === "rera";
+  const archived = book.kind === "archived";
   document.body.dataset.bookKind = book.kind;
   const panel = document.getElementById("book");
   const reraBits = document.querySelectorAll(".rera-only");
@@ -115,18 +127,22 @@ function paintBook() {
     paintReraCalls();
     return;
   }
-  const rows = book.listings.filter((row) => row.kind === book.kind);
+  const rows = book.listings.filter((row) => archived ? row.archived : (!row.archived && row.kind === book.kind));
+  const heading = BOOK_KINDS.find(([key]) => key === book.kind)[1];
+  const note = archived
+    ? `${rows.length} archived. These stay off the main books until you restore them.`
+    : `${rows.length} on the desk. Add a listing from a WhatsApp note, or fill the form.`;
   panel.innerHTML = `
     <div class="book-head">
       <div>
-        <h2>${BOOK_KINDS.find(([key]) => key === book.kind)[1]}</h2>
-        <p>${rows.length} on the desk. Add a listing from a WhatsApp note, or fill the form.</p>
+        <h2>${heading}</h2>
+        <p>${note}</p>
       </div>
       <div class="book-actions">
-        <button type="button" id="book-add">Add listing</button>
+        ${archived ? "" : `<button type="button" id="book-add">Add listing</button>`}
       </div>
     </div>
-    <div class="listing-grid">${rows.map(listingCard).join("") || `<p class="empty">No listings in this book yet.</p>`}</div>
+    <div class="listing-grid">${rows.map(listingCard).join("") || `<p class="empty">${archived ? "No archived listings." : "No listings in this book yet."}</p>`}</div>
   `;
   paintReraCalls();
 }
@@ -138,6 +154,18 @@ function paintReraCalls() {
     if (!cell || cell.querySelector("[data-call], [data-fetch-phone], .call-btn")) return;
     cell.insertAdjacentHTML("beforeend", callButton(id, overlayOf(id).contacts, true));
   });
+}
+
+function omittedHtml(items) {
+  const rows = items || [];
+  if (!rows.length) return "";
+  const videos = rows.filter((item) => item === "video").length;
+  const photos = rows.filter((item) => item === "image").length;
+  const bits = [
+    videos ? `${videos} video${videos === 1 ? "" : "s"}` : "",
+    photos ? `${photos} photo${photos === 1 ? "" : "s"}` : "",
+  ].filter(Boolean);
+  return `<p class="muted">WhatsApp left ${bits.join(" and ") || "media"} out of the export, so ${bits.length === 1 && (videos === 1 || photos === 1) ? "that file is" : "those files are"} not on the desk.</p>`;
 }
 
 function mediaHtml(items) {
@@ -167,6 +195,7 @@ function extrasHtml(id, overlay) {
     <section class="extras" data-property="${escapeHtml(id)}">
       <h3>Photos and videos</h3>
       ${mediaHtml(overlay.media)}
+      ${omittedHtml(overlay.omitted_media)}
       <form class="upload-form" data-upload="${escapeHtml(id)}">
         <label>Tag
           <select name="tag">${MEDIA_TAGS.map((tag) => `<option value="${tag}">${tag || "No tag"}</option>`).join("")}</select>
@@ -211,6 +240,7 @@ function listingFacts(row) {
     ["Deposit", row.deposit && bookMoney(row.deposit, "resale")],
     ["Note", row.price_note || row.notes],
     ["Amenities", (row.amenities || []).join(", ")],
+    ["WhatsApp", row.raw],
   ].filter(([, value]) => value);
   return `<dl class="listing-facts">${lines.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(String(value))}</dd></div>`).join("")}</dl>`;
 }
@@ -226,7 +256,10 @@ function openListing(id) {
   map.textContent = "";
   map.hidden = true;
   document.getElementById("home-modal-pin").textContent = row.lat != null ? "Pinned from the listing." : "No pin yet.";
-  document.getElementById("home-modal-body").innerHTML = listingFacts(row) + extrasHtml(row.id, row);
+  const archiveBtn = row.archived
+    ? `<button type="button" class="archive-btn" data-archive="${escapeHtml(row.id)}" data-archived="0">Restore listing</button>`
+    : `<button type="button" class="archive-btn" data-archive="${escapeHtml(row.id)}" data-archived="1">Archive listing</button>`;
+  document.getElementById("home-modal-body").innerHTML = listingFacts(row) + extrasHtml(row.id, row) + archiveBtn;
   modal.hidden = false;
   document.body.classList.add("modal-open");
 }
@@ -254,7 +287,7 @@ function listingFormHtml(draft) {
       </label>
       <button type="button" id="listing-parse">Fill from text</button>
       <label>Book
-        <select name="kind">${BOOK_KINDS.filter(([key]) => key !== "rera").map(([key, label]) => (
+        <select name="kind">${BOOK_KINDS.filter(([key]) => key !== "rera" && key !== "archived").map(([key, label]) => (
           `<option value="${key}" ${row.kind === key ? "selected" : ""}>${label}</option>`
         )).join("")}</select>
       </label>
@@ -290,7 +323,8 @@ function openListingForm(draft) {
   map.textContent = "";
   map.hidden = true;
   document.getElementById("home-modal-pin").textContent = "";
-  document.getElementById("home-modal-body").innerHTML = listingFormHtml(draft || { kind: book.kind === "rera" ? "rent_residential" : book.kind });
+  const fallbackKind = (book.kind === "rera" || book.kind === "archived") ? "rent_residential" : book.kind;
+  document.getElementById("home-modal-body").innerHTML = listingFormHtml(draft || { kind: fallbackKind });
   modal.hidden = false;
   document.body.classList.add("modal-open");
 }
@@ -355,6 +389,12 @@ document.addEventListener("click", (event) => {
   }
   if (event.target.closest("#book-add")) {
     setTimeout(() => openListingForm(), 0);
+    return;
+  }
+  const archive = event.target.closest("[data-archive]");
+  if (archive) {
+    event.preventDefault();
+    setListingArchived(archive.dataset.archive, archive.dataset.archived === "1");
     return;
   }
   const gps = event.target.closest("[data-gps]");
@@ -441,6 +481,27 @@ async function importWhatsappZip(file) {
   if (payload.skipped && payload.skipped.length) bits.push(`${payload.skipped.length} skipped.`);
   if (missing) bits.push(`${missing} still need a contact number.`);
   alert(bits.join(" "));
+}
+
+async function setListingArchived(id, archived) {
+  const res = await fetch("/api/listings/archive", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id, archived }),
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    alert(payload.error || "The listing could not be archived.");
+    return;
+  }
+  await loadBook();
+  if (archived) {
+    closeHome();
+    book.kind = "archived";
+    paintBook();
+    return;
+  }
+  openListing(id);
 }
 
 async function fetchBuilderPhone(id) {
