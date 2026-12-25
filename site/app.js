@@ -1493,9 +1493,10 @@ function paintAsk() {
     const now = current ? `<p class="ask-now">${escapeHtml(current)}</p>` : "";
     const cards = (message.picks || []).map((pick) => {
       const row = data.find((item) => item.reg === pick.reg);
-      const title = row ? row.name : "Home";
+      const title = row ? row.name : (pick.title || (pick.listing ? "Listing" : "Home"));
       const where = row ? ` · ${row.area || row.location || ""}` : "";
-      return `<div class="ask-card"><p><strong>${escapeHtml(title)}</strong>${escapeHtml(where)}</p><p>${escapeHtml(pick.reason || "")}</p><button type="button" data-open="${escapeHtml(pick.reg)}">Open this home</button></div>`;
+      const open = pick.reg ? `<button type="button" data-open="${escapeHtml(pick.reg)}">Open this home</button>` : "";
+      return `<div class="ask-card"><p><strong>${escapeHtml(title)}</strong>${escapeHtml(where)}</p><p>${escapeHtml(pick.reason || "")}</p>${open}</div>`;
     }).join("");
     const proposals = (message.proposals || []).map((proposal, proposalIndex) => {
       const saved = proposal.saved ? "Kept." : "";

@@ -1,0 +1,17 @@
+[Unit]
+Description=Parramato voice desk
+After=network.target
+
+[Service]
+User=www-data
+Group=www-data
+Environment=PARRAMATO_DESK_ENV=/etc/parramato/desk.env
+Environment=PARRAMATO_NOTES=/var/www/rera-unsold/data/notes.json
+Environment=PARRAMATO_LISTINGS=/var/www/rera-unsold/data/listings.json
+Environment=PARRAMATO_DATA=/var/www/rera-unsold/data
+ExecStart=/usr/bin/python3 /var/www/rera-unsold/voice.py
+Restart=on-failure
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
