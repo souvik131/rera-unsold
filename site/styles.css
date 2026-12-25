@@ -260,6 +260,7 @@ tr.project .call-btn { position: absolute; right: 8px; top: 10px; }
 .ask-head { flex: none; }
 .ask h1 { margin: 0 0 8px; font-size: 28px; font-weight: 650; letter-spacing: -0.02em; }
 .ask-note { color: var(--muted); margin: 0; }
+.qualify-call { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
 .ask-log {
   flex: 1;
   min-height: 0;
