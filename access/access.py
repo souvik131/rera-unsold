@@ -288,6 +288,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, {"lead": leads.add_from_broker(data, self.caller())})
             except ValueError as exc:
                 self.send_json(400, {"error": str(exc)})
+            except Exception as exc:
+                print(f"lead save failed {type(exc).__name__}: {str(exc)[:200]}", flush=True)
+                self.send_json(500, {"error": "The lead could not be saved."})
             return
         if path == "/api/leads/archive":
             if not self.same_origin() or not self.caller():
@@ -301,6 +304,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, {"lead": leads.set_archived(data.get("id"), data.get("archived", True))})
             except ValueError as exc:
                 self.send_json(400, {"error": str(exc)})
+            except Exception as exc:
+                print(f"lead archive failed {type(exc).__name__}: {str(exc)[:200]}", flush=True)
+                self.send_json(500, {"error": "The lead could not be archived."})
             return
         if path == "/api/qualify":
             if not self.same_origin() or not self.caller():
