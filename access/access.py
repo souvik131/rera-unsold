@@ -279,6 +279,40 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 self.send_json(400, {"error": str(exc)})
             return
+        if path == "/api/listings/import":
+            if not self.same_origin() or not self.require_user():
+                if not self.caller():
+                    return
+                self.send_json(403, {"error": "That request was refused."})
+                return
+            payload = self.read_multipart(62_000_000)
+            if not payload:
+                self.send_json(400, {"error": "Send the WhatsApp zip."})
+                return
+            uploaded = payload["files"].get("file") or next(iter(payload["files"].values()), None)
+            if not uploaded:
+                self.send_json(400, {"error": "Send the WhatsApp zip."})
+                return
+            try:
+                self.send_json(200, listings.import_whatsapp_zip(uploaded["data"], self.caller()))
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+            return
+        if path == "/api/listings/fetch-contact":
+            if not self.same_origin() or not self.require_user():
+                if not self.caller():
+                    return
+                self.send_json(403, {"error": "That request was refused."})
+                return
+            data = self.read_json()
+            if not isinstance(data, dict):
+                self.send_json(400, {"error": "Say which new flat to look up."})
+                return
+            try:
+                self.send_json(200, {"contact": listings.fetch_builder_contact(data.get("id") or data.get("reg"))})
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+            return
         if path == "/api/listings/parse":
             if not self.same_origin() or not self.require_user():
                 if not self.caller():

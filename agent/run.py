@@ -467,7 +467,7 @@ TOOLS = [{
         },
         {
             "name": "search_listings",
-            "description": "Search resale and rent listings on the desk. kind is resale_residential, resale_commercial, rent_residential, or rent_commercial.",
+            "description": "Search resale, rent, and land listings on the desk. kind is resale_residential, resale_commercial, rent_residential, rent_commercial, or land_sale.",
             "parameters": {
                 "type": "object",
                 "properties": {

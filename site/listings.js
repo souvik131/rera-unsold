@@ -4,6 +4,7 @@ const BOOK_KINDS = [
   ["resale_commercial", "Resale commercial"],
   ["rent_residential", "Rent homes"],
   ["rent_commercial", "Rent commercial"],
+  ["land_sale", "Land sale"],
 ];
 
 const MEDIA_TAGS = ["", "bedroom", "bathroom", "kitchen", "living", "balcony", "exterior", "floor", "parking", "other"];
@@ -54,25 +55,51 @@ function paintBookTabs() {
   )).join("");
 }
 
+function preferredContact(contacts, rera) {
+  const rows = contacts || [];
+  if (rera) {
+    return rows.find((item) => item.role === "builder") || rows[0] || null;
+  }
+  return rows.find((item) => item.role === "owner") || rows[0] || null;
+}
+
+function callButton(id, contacts, rera) {
+  const contact = preferredContact(contacts, rera);
+  if (contact && contact.phone) {
+    return `<a class="call-btn" data-call="${escapeHtml(id)}" href="tel:+91${escapeHtml(contact.phone)}" title="Call" aria-label="Call">${phoneIcon(false)}</a>`;
+  }
+  const fetch = rera
+    ? `<button type="button" class="call-btn muted" data-fetch-phone="${escapeHtml(id)}" title="Fetch builder number" aria-label="No number yet. Fetch builder number">${phoneIcon(true)}</button>`
+    : `<span class="call-btn muted" title="No number yet" aria-label="No number yet">${phoneIcon(true)}</span>`;
+  return fetch;
+}
+
+function phoneIcon(muted) {
+  return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.2 3.8c.4-.4 1-.5 1.5-.3l2.2 1c.5.2.8.7.8 1.2v2.1c0 .4-.2.8-.6 1L9.8 10c.8 1.6 2.1 2.9 3.7 3.7l1.2-1.3c.3-.3.7-.5 1.1-.5h2.1c.5 0 1 .3 1.2.8l1 2.2c.2.5.1 1.1-.3 1.5l-1.3 1.3c-.4.4-1 .6-1.6.5-3.3-.6-6.3-2.4-8.6-4.7S4.4 8.4 3.8 5.1c-.1-.6.1-1.2.5-1.6L7.2 3.8z" fill="${muted ? "none" : "currentColor"}" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+}
+
 function listingCard(row) {
   const bits = [
     row.bhk && `${row.bhk} BHK`,
+    row.plot_area && `${row.plot_area} ${row.plot_unit || ""}`.trim(),
     row.carpet_sqft && `${row.carpet_sqft} sq ft`,
     row.floor && `floor ${row.floor}`,
     row.place,
   ].filter(Boolean);
   const photo = (row.media || []).find((item) => item.type === "photo");
+  const thumbLabel = row.kind === "land_sale" ? "Land" : (row.kind && row.kind.includes("commercial") ? "Space" : "Home");
   const thumb = photo
     ? `<img src="/api/media/${encodeURIComponent(photo.id)}" alt="">`
-    : `<span>${row.kind && row.kind.includes("commercial") ? "Space" : "Home"}</span>`;
-  return `<button type="button" class="listing-card" data-listing="${escapeHtml(row.id)}">
+    : `<span>${thumbLabel}</span>`;
+  return `<div class="listing-card" data-listing="${escapeHtml(row.id)}" role="button" tabindex="0">
     <span class="listing-thumb">${thumb}</span>
     <span class="listing-copy">
       <strong>${escapeHtml(row.title || "Listing")}</strong>
       <span>${escapeHtml(bits.join(" · ") || "Details still being filled")}</span>
       <span>${escapeHtml(bookMoney(row.price, row.kind))}${row.negotiable ? " · negotiable" : ""}</span>
     </span>
-  </button>`;
+    ${callButton(row.id, row.contacts, false)}
+  </div>`;
 }
 
 function paintBook() {
@@ -84,7 +111,10 @@ function paintBook() {
   reraBits.forEach((node) => { node.hidden = !rera; });
   if (!panel) return;
   panel.hidden = rera;
-  if (rera) return;
+  if (rera) {
+    paintReraCalls();
+    return;
+  }
   const rows = book.listings.filter((row) => row.kind === book.kind);
   panel.innerHTML = `
     <div class="book-head">
@@ -92,10 +122,22 @@ function paintBook() {
         <h2>${BOOK_KINDS.find(([key]) => key === book.kind)[1]}</h2>
         <p>${rows.length} on the desk. Add a listing from a WhatsApp note, or fill the form.</p>
       </div>
-      <button type="button" id="book-add">Add listing</button>
+      <div class="book-actions">
+        <button type="button" id="book-add">Add listing</button>
+      </div>
     </div>
     <div class="listing-grid">${rows.map(listingCard).join("") || `<p class="empty">No listings in this book yet.</p>`}</div>
   `;
+  paintReraCalls();
+}
+
+function paintReraCalls() {
+  document.querySelectorAll("tr.project[data-reg]").forEach((row) => {
+    const id = `rera:${row.dataset.reg}`;
+    const cell = row.querySelector("td");
+    if (!cell || cell.querySelector("[data-call], [data-fetch-phone], .call-btn")) return;
+    cell.insertAdjacentHTML("beforeend", callButton(id, overlayOf(id).contacts, true));
+  });
 }
 
 function mediaHtml(items) {
@@ -134,6 +176,7 @@ function extrasHtml(id, overlay) {
         </label>
       </form>
       <h3>Contacts</h3>
+      <p class="call-row">${callButton(id, overlay.contacts, String(id).startsWith("rera:"))}</p>
       ${contactsHtml(overlay.contacts)}
       <form class="contact-form" data-contact="${escapeHtml(id)}">
         <select name="role">${CONTACT_ROLES.map((role) => `<option value="${role}">${role}</option>`).join("")}</select>
@@ -158,6 +201,7 @@ function listingFacts(row) {
     ["Landmark", row.landmark],
     ["Building", row.building],
     ["BHK", row.bhk],
+    ["Plot", row.plot_area && `${row.plot_area} ${row.plot_unit || ""}`.trim()],
     ["Carpet", row.carpet_sqft && `${row.carpet_sqft} sq ft`],
     ["Super built-up", row.super_sqft && `${row.super_sqft} sq ft`],
     ["Floor", [row.floor, row.floors_total && `of ${row.floors_total}`].filter(Boolean).join(" ")],
@@ -218,6 +262,8 @@ function listingFormHtml(draft) {
       <label>Place <input name="place" value="${escapeHtml(row.place || "")}"></label>
       <label>Building <input name="building" value="${escapeHtml(row.building || "")}"></label>
       <label>BHK <input name="bhk" value="${escapeHtml(row.bhk || "")}"></label>
+      <label>Plot size <input name="plot_area" inputmode="decimal" value="${escapeHtml(row.plot_area || "")}"></label>
+      <label>Plot unit <input name="plot_unit" value="${escapeHtml(row.plot_unit || "")}" placeholder="katha, bigha, or sq ft"></label>
       <label>Carpet sq ft <input name="carpet_sqft" inputmode="decimal" value="${escapeHtml(row.carpet_sqft || "")}"></label>
       <label>Super built-up <input name="super_sqft" inputmode="decimal" value="${escapeHtml(row.super_sqft || "")}"></label>
       <label>Floor <input name="floor" value="${escapeHtml(row.floor || "")}"></label>
@@ -226,7 +272,7 @@ function listingFormHtml(draft) {
       <label>Deposit <input name="deposit" inputmode="decimal" value="${escapeHtml(row.deposit || "")}"></label>
       <label>Maps link <input name="maps_url" value="${escapeHtml(row.maps_url || "")}"></label>
       <label>Contacts, one per line
-        <textarea name="contacts" rows="3" placeholder="owner 98xxxxxxxx">${escapeHtml(contacts)}</textarea>
+        <textarea name="contacts" rows="3" placeholder="owner 98xxxxxxxx" required>${escapeHtml(contacts)}</textarea>
       </label>
       <label>Notes <textarea name="notes" rows="2">${escapeHtml(row.notes || "")}</textarea></label>
       <input type="hidden" name="lat" value="${escapeHtml(row.lat || "")}">
@@ -260,6 +306,7 @@ function parseContacts(text) {
 async function saveListingForm(form) {
   const data = Object.fromEntries(new FormData(form).entries());
   data.contacts = parseContacts(data.contacts);
+  if (!data.contacts.length) throw new Error("A contact number is required.");
   data.negotiable = /negotiable/i.test(data.raw || data.notes || "");
   const res = await fetch("/api/listings", {
     method: "POST",
@@ -291,6 +338,13 @@ document.addEventListener("click", (event) => {
   if (tab) {
     book.kind = tab.dataset.book;
     paintBook();
+    return;
+  }
+  if (event.target.closest("[data-call]")) return;
+  const fetchPhone = event.target.closest("[data-fetch-phone]");
+  if (fetchPhone) {
+    event.preventDefault();
+    fetchBuilderPhone(fetchPhone.dataset.fetchPhone);
     return;
   }
   const card = event.target.closest("[data-listing]");
@@ -364,10 +418,57 @@ document.addEventListener("submit", async (event) => {
 });
 
 document.addEventListener("change", async (event) => {
+  const zip = event.target.closest("#book-import");
+  if (zip && zip.files[0]) {
+    try { await importWhatsappZip(zip.files[0]); } catch (err) { alert(err.message); }
+    zip.value = "";
+    return;
+  }
   const input = event.target.closest(".upload-form input[type=file]");
   if (!input || !input.files[0]) return;
   try { await uploadMedia(input.form); } catch (err) { alert(err.message); }
 });
+
+async function importWhatsappZip(file) {
+  const body = new FormData();
+  body.append("file", file);
+  const res = await fetch("/api/listings/import", { method: "POST", body });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(payload.error || "The WhatsApp zip could not be imported.");
+  await loadBook();
+  const missing = (payload.imported || []).filter((row) => row.missing_contact).length;
+  const bits = [`Imported ${payload.count || 0} listing${payload.count === 1 ? "" : "s"}.`];
+  if (payload.skipped && payload.skipped.length) bits.push(`${payload.skipped.length} skipped.`);
+  if (missing) bits.push(`${missing} still need a contact number.`);
+  alert(bits.join(" "));
+}
+
+async function fetchBuilderPhone(id) {
+  const res = await fetch("/api/listings/fetch-contact", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id }),
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    alert(payload.error || "The builder number could not be fetched.");
+    return;
+  }
+  const contact = payload.contact || {};
+  const label = [contact.name, contact.promoter, contact.source].filter(Boolean).join(" · ");
+  if (!confirm(`Save builder number ${contact.phone}${label ? ` (${label})` : ""}?`)) return;
+  const saved = await fetch("/api/overlay", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id, phone: contact.phone, role: "builder", name: contact.name || "" }),
+  });
+  if (!saved.ok) {
+    alert("The number could not be saved.");
+    return;
+  }
+  await loadBook();
+  refreshProperty(id);
+}
 
 document.addEventListener("click", async (event) => {
   if (event.target.id !== "listing-parse") return;
@@ -400,6 +501,14 @@ showDesk = function (which) {
     paintBook();
   }
 };
+
+const originalRender = typeof render === "function" ? render : null;
+if (originalRender) {
+  render = function () {
+    originalRender();
+    paintReraCalls();
+  };
+}
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});

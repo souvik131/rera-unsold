@@ -130,7 +130,8 @@ body[data-desk="inventory"] #ask { display: none; }
 body:not([data-desk="inventory"]) .book-bar,
 body:not([data-desk="inventory"]) #book { display: none; }
 body[data-book-kind]:not([data-book-kind="rera"]) .rera-only { display: none; }
-.book-bar { padding: 12px 28px 0; }
+.book-bar { padding: 12px 28px 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.book-import-global { margin-left: auto; }
 .book { padding: 12px 28px 40px; }
 .book-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; margin-bottom: 16px; }
 .book-head h2 { margin: 0 0 6px; font-size: 24px; }
@@ -148,8 +149,9 @@ body[data-book-kind]:not([data-book-kind="rera"]) .rera-only { display: none; }
 .listing-grid { display: grid; gap: 10px; }
 .listing-card {
   display: grid;
-  grid-template-columns: 84px 1fr;
+  grid-template-columns: 84px 1fr auto;
   gap: 12px;
+  align-items: center;
   width: 100%;
   text-align: left;
   border: 1px solid var(--line);
@@ -174,6 +176,30 @@ body[data-book-kind]:not([data-book-kind="rera"]) .rera-only { display: none; }
 .listing-thumb img, .media-grid img, .media-grid video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .listing-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .listing-copy span { color: var(--muted); font-size: 12px; }
+.call-btn {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--pine);
+  background: var(--pine);
+  color: var(--on-fill);
+  border-radius: 999px;
+  text-decoration: none;
+  cursor: pointer;
+  padding: 0;
+}
+.call-btn svg { width: 18px; height: 18px; }
+.call-btn.muted {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--muted);
+  cursor: default;
+}
+button.call-btn.muted { cursor: pointer; }
+.call-row { margin: 8px 0; }
+tr.project td:first-child { position: relative; padding-right: 48px; }
+tr.project .call-btn { position: absolute; right: 8px; top: 10px; }
 .listing-facts { display: grid; gap: 8px; margin: 12px 0; }
 .listing-facts div { display: grid; grid-template-columns: 120px 1fr; gap: 8px; }
 .listing-facts dt { color: var(--muted); }

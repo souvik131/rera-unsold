@@ -1256,7 +1256,7 @@ function toggleRow(tr) {
 }
 
 document.getElementById("rows").addEventListener("click", (e) => {
-  if (e.target.closest("a")) return;
+  if (e.target.closest("a, [data-call], [data-fetch-phone]")) return;
   const open = e.target.closest("button[data-open]");
   if (open) {
     openHome(open.dataset.open);

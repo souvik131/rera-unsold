@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=43">
+  <link rel="stylesheet" href="styles.css?v=44">
   <script>
     (function () {
       var c = localStorage.getItem("parramato-theme") || "system";
@@ -81,6 +81,9 @@
 
   <div class="book-bar">
     <div class="filters" id="book-tabs" role="tablist" aria-label="Which inventory to show"></div>
+    <label class="file-btn book-import-global">Import WhatsApp zip
+      <input type="file" id="book-import" accept=".zip,application/zip">
+    </label>
   </div>
   <section id="book" class="book" hidden></section>
 
@@ -159,8 +162,8 @@
   <script src="maps-key.js"></script>
   <script src="inventory.js?v=12"></script>
   <script src="theme.js?v=2"></script>
-  <script src="app.js?v=50"></script>
-  <script src="listings.js?v=6"></script>
+  <script src="app.js?v=51"></script>
+  <script src="listings.js?v=7"></script>
   <script>
     fetch("/api/me").then(function (res) {
       return res.ok ? res.json() : null;
