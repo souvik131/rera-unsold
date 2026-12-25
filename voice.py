@@ -262,7 +262,11 @@ class VoiceSession:
         text = " ".join(str(text or "").split())
         if self.live and text:
             self.event({"type": "user", "text": text})
-            self.live.text(text)
+            self.live.text(
+                "Reply in the same language as this broker message. "
+                "If the message is English, reply in English.\n\n"
+                + text
+            )
 
     def run_tools(self, tool_call):
         key = desk.load_key()
