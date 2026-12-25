@@ -156,7 +156,7 @@ async function startLeadVoice() {
   try {
     micStream = await micReady;
   } catch (error) {
-    leadStatus(microphoneMessage(error));
+    leadStatus(microphoneMessage(error, "Start"));
     return;
   }
   unlockSpokenAudio();
@@ -193,7 +193,7 @@ async function startLeadVoice() {
   call.on("transcript", () => paintLeadTranscript());
   call.on("volume-level", (level) => setLeadLevel(level));
   call.on("error", (error) => {
-    const text = voiceError(error);
+    const text = voiceError(error, "Start");
     stopLeadVoice(true);
     leadStatus(text);
   });
@@ -206,7 +206,7 @@ async function startLeadVoice() {
     await call.start();
   } catch (error) {
     stopLeadVoice(true);
-    leadStatus(voiceError(error));
+    leadStatus(voiceError(error, "Start"));
   } finally {
     releaseMicrophone(micStream);
   }

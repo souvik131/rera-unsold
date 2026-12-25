@@ -91,30 +91,32 @@ function stopVoice(keepStatus) {
   if (call) call.stop().catch(() => {});
 }
 
-function voiceError(error) {
+function voiceError(error, action) {
+  const again = action || "Talk";
   const code = error && error.code;
-  if (code === "microphone_denied") return "Allow the microphone for parramato.com, then tap Talk again.";
+  if (code === "microphone_denied") return `Allow the microphone for parramato.com, then tap ${again} again.`;
   if (code === "at_capacity") return "The voice desk is busy. Try again shortly.";
-  if (code === "autoplay_blocked") return "The browser blocked the spoken reply. Tap Talk again.";
+  if (code === "autoplay_blocked") return `The browser blocked the spoken reply. Tap ${again} again.`;
   if (code === "mint_failed") return "The voice desk could not start.";
   return (error && error.message) || "The voice desk could not continue.";
 }
 
-function microphoneMessage(error) {
+function microphoneMessage(error, action) {
+  const again = action || "Talk";
   const name = error && error.name;
   if (name === "NotFoundError" || name === "DevicesNotFoundError") {
     return "No microphone was found on this device.";
   }
   if (name === "NotReadableError" || name === "TrackStartError") {
-    return "The microphone is busy. Close other apps using it, then tap Talk again.";
+    return `The microphone is busy. Close other apps using it, then tap ${again} again.`;
   }
   if (error && error.code === "microphone_missing") {
     return "This browser cannot use the microphone.";
   }
   if (/iPhone|iPad|iPod/.test(navigator.userAgent)) {
-    return "The iPhone did not open the microphone. Open Settings, tap Chrome, turn Microphone on, then reload this page and tap Talk.";
+    return `The iPhone did not open the microphone. Open Settings, tap Chrome, turn Microphone on, then reload this page and tap ${again}.`;
   }
-  return "Allow the microphone for parramato.com, then tap Talk again.";
+  return `Allow the microphone for parramato.com, then tap ${again} again.`;
 }
 
 function spokenAudio() {
