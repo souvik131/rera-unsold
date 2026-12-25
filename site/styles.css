@@ -135,7 +135,7 @@ body[data-book-kind]:not([data-book-kind="rera"]) .rera-only { display: none; }
 .book-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; margin-bottom: 16px; }
 .book-head h2 { margin: 0 0 6px; font-size: 24px; }
 .book-head p, .muted { color: var(--muted); margin: 0; }
-.book-head button, .listing-form button, .contact-form button, .geo-form button, .file-btn {
+.book-head button, .listing-form button, .contact-form button, .geo-form button, .file-btn, .detail button[data-open] {
   appearance: none;
   border: 1px solid var(--pine);
   background: var(--pine);

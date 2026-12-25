@@ -801,7 +801,7 @@ function homeFacts(r) {
 }
 
 function detail(r) {
-  return `<tr class="detail"><td colspan="15">${homeFacts(r)}</td></tr>`;
+  return `<tr class="detail"><td colspan="15">${homeFacts(r)}<p><button type="button" data-open="${escapeHtml(r.reg)}">Open this home</button></p></td></tr>`;
 }
 
 function escapeHtml(s) {
@@ -1257,6 +1257,11 @@ function toggleRow(tr) {
 
 document.getElementById("rows").addEventListener("click", (e) => {
   if (e.target.closest("a")) return;
+  const open = e.target.closest("button[data-open]");
+  if (open) {
+    openHome(open.dataset.open);
+    return;
+  }
   const tr = e.target.closest("tr.project");
   if (tr) toggleRow(tr);
 });

@@ -189,8 +189,15 @@ function openListing(id) {
 
 function fillHomeExtras(reg) {
   const body = document.getElementById("home-modal-body");
-  if (!body || body.querySelector(".extras")) return;
+  if (!body) return;
+  const existing = body.querySelector(".extras");
+  if (existing) existing.remove();
   body.insertAdjacentHTML("beforeend", extrasHtml(`rera:${reg}`, overlayOf(reg)));
+}
+
+function refreshProperty(id) {
+  if (String(id).startsWith("lst:")) openListing(id);
+  else openHome(String(id).replace(/^rera:/, ""));
 }
 
 function listingFormHtml(draft) {
@@ -276,8 +283,7 @@ async function uploadMedia(form) {
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(payload.error || "The file could not be uploaded.");
   await loadBook();
-  if (String(form.dataset.upload).startsWith("lst:")) openListing(form.dataset.upload);
-  else fillHomeExtras(form.dataset.upload.replace(/^rera:/, ""));
+  refreshProperty(form.dataset.upload);
 }
 
 document.addEventListener("click", (event) => {
@@ -311,7 +317,7 @@ document.addEventListener("click", (event) => {
       });
       if (res.ok) {
         await loadBook();
-        if (gps.dataset.gps.startsWith("lst:")) openListing(gps.dataset.gps);
+        refreshProperty(gps.dataset.gps);
       }
     }, () => alert("Location permission was refused."));
   }
@@ -335,7 +341,7 @@ document.addEventListener("submit", async (event) => {
     });
     if (res.ok) {
       await loadBook();
-      if (contact.dataset.contact.startsWith("lst:")) openListing(contact.dataset.contact);
+      refreshProperty(contact.dataset.contact);
     }
     return;
   }
@@ -352,7 +358,7 @@ document.addEventListener("submit", async (event) => {
     if (!res.ok) alert(payload.error || "The pin could not be saved.");
     else {
       await loadBook();
-      if (geo.dataset.geo.startsWith("lst:")) openListing(geo.dataset.geo);
+      refreshProperty(geo.dataset.geo);
     }
   }
 });
