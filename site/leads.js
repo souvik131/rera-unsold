@@ -6,6 +6,7 @@ const leadVoice = {
   saved: false,
 };
 let savedLeads = [];
+let leadView = "active";
 
 function leadPhone(lead) {
   const digits = String((lead && lead.phone) || "").replace(/\D/g, "");
@@ -38,18 +39,87 @@ function leadFacts(lead) {
   return lead.summary ? `<p>${escapeHtml(lead.summary)}</p>` : "";
 }
 
+function visibleLeads() {
+  return savedLeads.filter((lead) => leadView === "archived" ? lead.archived : !lead.archived);
+}
+
+function paintLeadTabs() {
+  document.querySelectorAll("#lead-tabs [data-lead-view]").forEach((button) => {
+    button.setAttribute("aria-pressed", button.dataset.leadView === leadView ? "true" : "false");
+  });
+  const add = document.getElementById("lead-add");
+  if (add) add.hidden = leadView === "archived";
+}
+
 function paintLeadList() {
   const host = document.getElementById("lead-list");
   if (!host) return;
-  if (!savedLeads.length) {
-    host.innerHTML = `<p class="lead-empty">No saved leads yet.</p>`;
+  paintLeadTabs();
+  const rows = visibleLeads();
+  if (!rows.length) {
+    host.innerHTML = `<p class="lead-empty">${leadView === "archived" ? "No archived leads." : "No saved leads yet."}</p>`;
     return;
   }
-  host.innerHTML = savedLeads.map((lead) => {
+  host.innerHTML = rows.map((lead) => {
     const title = leadPhone(lead) || lead.name || "Customer";
     const when = lead.at ? `<p class="lead-when">${escapeHtml(lead.at.replace("T", " ").replace("+00:00", " UTC"))}</p>` : "";
-    return `<div class="lead-saved"><div>${`<p><strong>${escapeHtml(title)}</strong></p>`}${leadFacts(lead)}${when}</div>${leadCall(lead)}</div>`;
+    const archive = lead.archived
+      ? `<button type="button" class="archive-btn" data-lead-archive="${escapeHtml(lead.id)}" data-archived="0">Unarchive</button>`
+      : `<button type="button" class="archive-btn" data-lead-archive="${escapeHtml(lead.id)}" data-archived="1">Archive</button>`;
+    return `<div class="lead-saved"><div>${`<p><strong>${escapeHtml(title)}</strong></p>`}${leadFacts(lead)}${when}${archive}</div>${leadCall(lead)}</div>`;
   }).join("");
+}
+
+function leadFormError(text) {
+  const node = document.getElementById("lead-form-error");
+  if (!node) return;
+  node.hidden = !text;
+  node.textContent = text || "";
+}
+
+function showLeadForm(open) {
+  const form = document.getElementById("lead-form");
+  if (!form) return;
+  form.hidden = !open;
+  leadFormError("");
+  if (open) form.querySelector("[name=language]")?.focus();
+}
+
+async function saveBrokerLead(form) {
+  const data = Object.fromEntries(new FormData(form).entries());
+  if (data.use === "residential" && !String(data.size || "").trim()) {
+    leadFormError("What area, size, or BHK does the customer want?");
+    return;
+  }
+  const res = await fetch("/api/leads", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    leadFormError(payload.error || "The lead could not be saved.");
+    return;
+  }
+  form.reset();
+  showLeadForm(false);
+  leadView = "active";
+  await loadSavedLeads();
+}
+
+async function setLeadArchived(id, archived) {
+  const res = await fetch("/api/leads/archive", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id, archived }),
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    alert(payload.error || (archived ? "The lead could not be archived." : "The lead could not be unarchived."));
+    return;
+  }
+  if (archived) leadView = "archived";
+  await loadSavedLeads();
 }
 
 function leadStatus(text) {
@@ -220,5 +290,38 @@ async function startLeadVoice() {
 
 const leadTalk = document.getElementById("lead-talk");
 if (leadTalk) leadTalk.addEventListener("click", () => startLeadVoice());
+
+const leadAdd = document.getElementById("lead-add");
+if (leadAdd) leadAdd.addEventListener("click", () => showLeadForm(true));
+
+const leadCancel = document.getElementById("lead-cancel");
+if (leadCancel) leadCancel.addEventListener("click", () => showLeadForm(false));
+
+const leadForm = document.getElementById("lead-form");
+if (leadForm) {
+  leadForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    saveBrokerLead(leadForm);
+  });
+}
+
+const leadTabs = document.getElementById("lead-tabs");
+if (leadTabs) {
+  leadTabs.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-lead-view]");
+    if (!button) return;
+    leadView = button.dataset.leadView;
+    paintLeadList();
+  });
+}
+
+const leadList = document.getElementById("lead-list");
+if (leadList) {
+  leadList.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-lead-archive]");
+    if (!button) return;
+    setLeadArchived(button.dataset.leadArchive, button.dataset.archived === "1");
+  });
+}
 
 loadSavedLeads();

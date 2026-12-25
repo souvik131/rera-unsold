@@ -104,6 +104,8 @@ def row_lead(row):
         payload["summary"] = row["summary"]
     if row["at"] and not payload.get("at"):
         payload["at"] = row["at"]
+    payload["archived"] = bool(payload.get("archived"))
+    payload["archived_at"] = payload.get("archived_at") or ""
     return payload
 
 
@@ -364,6 +366,8 @@ def recent_same_lead(lead):
     if not phone:
         return None
     for row in reversed(load_leads()[-8:]):
+        if row.get("archived"):
+            continue
         if row.get("phone") == phone and row.get("summary") == summary:
             return row
     return None
@@ -379,6 +383,8 @@ def save_lead(lead, email):
         "summary": summary_of(lead),
         "by": email,
         "at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "archived": False,
+        "archived_at": "",
     }
     with LOCK:
         conn = connect()
@@ -404,6 +410,48 @@ def save_lead(lead, email):
         finally:
             conn.close()
     return row
+
+
+def write_lead(row):
+    with LOCK:
+        conn = connect()
+        try:
+            migrate_json(conn)
+            conn.execute(
+                "UPDATE leads SET phone = ?, summary = ?, at = ?, payload = ? WHERE id = ?",
+                (
+                    str(row.get("phone") or ""),
+                    str(row.get("summary") or ""),
+                    str(row.get("at") or ""),
+                    json.dumps(row, ensure_ascii=False),
+                    row["id"],
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    return row
+
+
+def add_from_broker(data, email):
+    lead = merge_lead(blank_lead(), data or {})
+    missing = missing_fields(lead)
+    if missing:
+        raise ValueError(QUESTIONS[missing[0]])
+    return save_lead(lead, email or "broker")
+
+
+def set_archived(lead_id, archived):
+    lead_id = str(lead_id or "").strip()
+    if not lead_id:
+        raise ValueError("Say which lead to archive.")
+    for row in load_leads():
+        if row.get("id") != lead_id:
+            continue
+        row["archived"] = bool(archived)
+        row["archived_at"] = datetime.now(timezone.utc).replace(microsecond=0).isoformat() if row["archived"] else ""
+        return write_lead(row)
+    raise ValueError("That lead is not on the desk.")
 
 
 def save_from_voice(args, email):

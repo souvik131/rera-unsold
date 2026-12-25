@@ -276,6 +276,32 @@ class Handler(BaseHTTPRequestHandler):
             homes = data.get("homes") if isinstance(data.get("homes"), list) else []
             self.send_events(self.ask_events(messages, homes, data.get("conversation")))
             return
+        if path == "/api/leads":
+            if not self.same_origin() or not self.caller():
+                self.send_json(401, {"error": "Sign in required."})
+                return
+            data = self.read_json()
+            if not isinstance(data, dict):
+                self.send_json(400, {"error": "Send the lead to save."})
+                return
+            try:
+                self.send_json(200, {"lead": leads.add_from_broker(data, self.caller())})
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+            return
+        if path == "/api/leads/archive":
+            if not self.same_origin() or not self.caller():
+                self.send_json(401, {"error": "Sign in required."})
+                return
+            data = self.read_json()
+            if not isinstance(data, dict):
+                self.send_json(400, {"error": "Say which lead to archive."})
+                return
+            try:
+                self.send_json(200, {"lead": leads.set_archived(data.get("id"), data.get("archived", True))})
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+            return
         if path == "/api/qualify":
             if not self.same_origin() or not self.caller():
                 self.send_json(401, {"error": "Sign in required."})

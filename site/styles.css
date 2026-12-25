@@ -379,6 +379,61 @@ tr.project .call-btn { position: absolute; right: 8px; top: 10px; }
   padding: 10px 22px;
   cursor: pointer;
 }
+.lead-bar {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 12px 0 8px;
+}
+.lead-bar .filters { display: flex; gap: 6px; }
+.lead-bar button, .lead-form button {
+  appearance: none;
+  border: 1px solid var(--pine);
+  background: var(--pine);
+  color: var(--on-fill);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+.lead-bar .filters button {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--ink);
+  border-radius: 999px;
+}
+.lead-bar .filters button[aria-pressed="true"] {
+  background: var(--pine);
+  color: var(--on-fill);
+  border-color: var(--pine);
+}
+.lead-form {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.lead-form label { display: grid; gap: 4px; }
+.lead-form input, .lead-form select {
+  font: inherit;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+}
+.lead-form-actions { display: flex; gap: 8px; }
+.lead-form #lead-cancel {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--line);
+}
+.lead-form-error { color: var(--rust); margin: 0; }
+.lead-saved .archive-btn {
+  margin-top: 8px;
+  padding: 8px 10px;
+}
 .lead-book {
   flex: 1;
   min-height: 0;

@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=54">
+  <link rel="stylesheet" href="styles.css?v=55">
   <script>
     (function () {
       var c = localStorage.getItem("parramato-theme") || "system";
@@ -112,6 +112,47 @@
       <h1>Leads</h1>
       <p class="ask-note">Saved customer leads. Tap the call icon to phone the customer.</p>
     </div>
+    <div class="lead-bar">
+      <div class="filters" id="lead-tabs" role="tablist" aria-label="Which leads to show">
+        <button type="button" data-lead-view="active" aria-pressed="true">Saved</button>
+        <button type="button" data-lead-view="archived" aria-pressed="false">Archived</button>
+      </div>
+      <button type="button" id="lead-add">Add lead</button>
+    </div>
+    <form id="lead-form" class="lead-form" hidden>
+      <label>Language
+        <select name="language" required>
+          <option value="">Choose</option>
+          <option value="assamese">Assamese</option>
+          <option value="bengali">Bengali</option>
+          <option value="hindi">Hindi</option>
+          <option value="english">English</option>
+        </select>
+      </label>
+      <label>Property
+        <select name="use" required>
+          <option value="">Choose</option>
+          <option value="residential">Residential</option>
+          <option value="commercial">Commercial</option>
+        </select>
+      </label>
+      <label>Looking to
+        <select name="deal" required>
+          <option value="">Choose</option>
+          <option value="buy">Buy</option>
+          <option value="rent">Rent</option>
+        </select>
+      </label>
+      <label>Location <input name="locality" required></label>
+      <label>Size or BHK <input name="size" placeholder="2 BHK or 1200 sq ft"></label>
+      <label>Budget <input name="budget" required placeholder="70 lakh"></label>
+      <label>Contact number <input name="phone" inputmode="tel" required placeholder="98xxxxxxxx"></label>
+      <p id="lead-form-error" class="lead-form-error" hidden></p>
+      <div class="lead-form-actions">
+        <button type="submit">Save lead</button>
+        <button type="button" id="lead-cancel">Cancel</button>
+      </div>
+    </form>
     <div id="lead-list" class="lead-book"></div>
   </section>
   <header class="mast rera-only">
@@ -202,11 +243,11 @@
   <script src="maps-key.js"></script>
   <script src="inventory.js?v=12"></script>
   <script src="theme.js?v=2"></script>
-  <script src="app.js?v=56"></script>
+  <script src="app.js?v=57"></script>
   <script src="listings.js?v=9"></script>
   <script src="https://cdn.jsdelivr.net/gh/bolna-ai/web-call@v3.2.0/dist/bolna-web-call.min.js"></script>
   <script src="voice.js?v=7"></script>
-  <script src="leads.js?v=4"></script>
+  <script src="leads.js?v=5"></script>
   <script>
     fetch("/api/me").then(function (res) {
       return res.ok ? res.json() : null;
