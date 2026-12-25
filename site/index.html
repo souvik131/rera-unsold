@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=48">
+  <link rel="stylesheet" href="styles.css?v=49">
   <script>
     (function () {
       var c = localStorage.getItem("parramato-theme") || "system";
@@ -60,7 +60,7 @@
   <section id="ask" class="ask">
     <div class="ask-head">
       <h1>Ask for a customer</h1>
-      <p class="ask-note">Ask about a customer, a home, a builder, or a number. A note is kept only when you confirm it.</p>
+      <p class="ask-note">Talk or type about a customer, a home, a builder, or a number. A note is kept only when you confirm it.</p>
     </div>
     <div id="ask-log" class="ask-log" aria-live="polite"></div>
     <form id="ask-form" class="ask-form">
@@ -168,7 +168,8 @@
   <script src="theme.js?v=2"></script>
   <script src="app.js?v=52"></script>
   <script src="listings.js?v=9"></script>
-  <script src="voice.js?v=1"></script>
+  <script src="https://cdn.jsdelivr.net/gh/bolna-ai/web-call@v3.2.0/dist/bolna-web-call.min.js"></script>
+  <script src="voice.js?v=2"></script>
   <script>
     fetch("/api/me").then(function (res) {
       return res.ok ? res.json() : null;

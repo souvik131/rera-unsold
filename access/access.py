@@ -10,6 +10,7 @@ from email.policy import HTTP
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import bolna
 import desk
 import listings
 
@@ -233,6 +234,22 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
+        if path == "/api/bolna-session":
+            if not self.same_origin() or not self.caller():
+                self.send_json(401, {"error": "Sign in required."})
+                return
+            data = self.read_json() or {}
+            code, payload = bolna.mint_session(data.get("user_data"))
+            self.send_json(code, payload)
+            return
+        if path.startswith("/api/bolna-tool/"):
+            if not bolna.authorized(self.headers.get("Authorization")):
+                self.send_json(401, {"error": "That request was refused."})
+                return
+            data = self.read_json() or {}
+            name = path.rsplit("/", 1)[-1]
+            self.send_json(200, bolna.run_tool(name, data))
+            return
         if path == "/api/ask":
             if not self.same_origin() or not self.caller():
                 self.send_json(401, {"error": "Sign in required."})

@@ -329,6 +329,7 @@ tr.project .call-btn { position: absolute; right: 8px; top: 10px; }
 .ask-actions #ask-talk { background: transparent; color: var(--ink); }
 .ask-actions #ask-talk.live { background: var(--pine); color: var(--on-fill); }
 .ask-voice-status { min-height: 1.2em; margin: 0; color: var(--muted); font-size: 13px; }
+.ask.live .ask-log { outline: 1px solid var(--pine); outline-offset: -1px; }
 .ask-examples { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
 .ask-examples button { background: transparent; color: var(--ink); }
 
