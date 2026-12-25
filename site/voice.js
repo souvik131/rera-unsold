@@ -3,7 +3,6 @@ const voice = {
   call: null,
   userText: "",
   assistantText: "",
-  reply: null,
 };
 
 function voiceStatus(text) {
@@ -13,48 +12,46 @@ function voiceStatus(text) {
 
 function setTalkLabel(text, live) {
   const button = document.getElementById("ask-talk");
-  if (!button) return;
-  button.textContent = text;
-  button.classList.toggle("live", Boolean(live));
-  button.setAttribute("aria-pressed", live ? "true" : "false");
-  const ask = document.getElementById("ask");
-  if (ask) ask.classList.toggle("live", Boolean(live));
+  if (button) {
+    button.classList.toggle("live", Boolean(live));
+    button.setAttribute("aria-pressed", live ? "true" : "false");
+  }
+  const stage = document.getElementById("voice-stage");
+  if (stage) stage.classList.toggle("listening", Boolean(live));
+  const end = document.getElementById("voice-end");
+  if (end) end.textContent = live ? "End" : "Close";
+  window.voiceLive = Boolean(live);
 }
 
-function ensureVoiceReply() {
-  if (voice.reply && voice.reply.pending) return voice.reply;
-  voice.reply = {
-    role: "assistant",
-    text: "",
-    picks: [],
-    proposals: [],
-    steps: [],
-    pending: true,
-  };
-  askThread.push(voice.reply);
-  return voice.reply;
+function showVoiceStage(open) {
+  const stage = document.getElementById("voice-stage");
+  if (stage) stage.hidden = !open;
+}
+
+function paintVoiceCaptions() {
+  const user = document.getElementById("voice-user-line");
+  const assistant = document.getElementById("voice-assistant-line");
+  if (user) user.textContent = voice.userText || "";
+  if (assistant) assistant.textContent = voice.assistantText || "";
+}
+
+function setVoiceLevel(level) {
+  const orb = document.getElementById("voice-orb");
+  if (!orb) return;
+  const scale = 1 + Math.max(0, Math.min(1, Number(level) || 0)) * 0.28;
+  orb.style.transform = `scale(${scale.toFixed(3)})`;
 }
 
 function pushUserSpeech(text) {
   const clean = String(text || "").trim();
   if (!clean) return;
-  if (voice.userText && clean.startsWith(voice.userText)) {
-    const last = [...askThread].reverse().find((message) => message.role === "user");
-    if (last) last.text = clean;
-    voice.userText = clean;
-    paintAsk();
-    return;
-  }
   voice.userText = clean;
-  askThread.push({ role: "user", text: clean, picks: [], proposals: [], steps: [], pending: false });
-  voice.reply = null;
-  paintAsk();
+  paintVoiceCaptions();
 }
 
 function pushAssistantSpeech(text) {
   const clean = String(text || "").trim();
   if (!clean) return;
-  const reply = ensureVoiceReply();
   if (voice.assistantText && clean.startsWith(voice.assistantText)) {
     voice.assistantText = clean;
   } else if (voice.assistantText && voice.assistantText.startsWith(clean)) {
@@ -62,8 +59,7 @@ function pushAssistantSpeech(text) {
   } else {
     voice.assistantText = voice.assistantText ? `${voice.assistantText} ${clean}`.trim() : clean;
   }
-  reply.text = voice.assistantText;
-  paintAsk();
+  paintVoiceCaptions();
 }
 
 function paintTranscript() {
@@ -74,21 +70,24 @@ function paintTranscript() {
     if (line.role === "user") pushUserSpeech(line.text);
     else pushAssistantSpeech(line.text);
   }
-  rememberAsk();
 }
 
 function stopVoice(keepStatus) {
   const call = voice.call;
   voice.live = false;
   voice.call = null;
-  if (voice.reply) voice.reply.pending = false;
-  voice.reply = null;
-  voice.userText = "";
-  voice.assistantText = "";
   setTalkLabel("Talk", false);
-  if (!keepStatus) voiceStatus("");
-  paintAsk();
-  rememberAsk();
+  setVoiceLevel(0);
+  if (!keepStatus) {
+    voice.userText = "";
+    voice.assistantText = "";
+    paintVoiceCaptions();
+    voiceStatus("");
+    showVoiceStage(false);
+  } else {
+    const end = document.getElementById("voice-end");
+    if (end) end.textContent = "Close";
+  }
   if (call) call.stop().catch(() => {});
 }
 
@@ -167,12 +166,19 @@ async function startVoice() {
     return;
   }
   const micReady = requestMicrophone();
+  showVoiceStage(true);
+  voice.userText = "";
+  voice.assistantText = "";
+  paintVoiceCaptions();
+  setTalkLabel("Starting", false);
+  const end = document.getElementById("voice-end");
+  if (end) end.textContent = "End";
   if (!window.BolnaWebCall) {
     micReady.then(releaseMicrophone).catch(() => {});
     voiceStatus("The voice library did not load.");
+    if (end) end.textContent = "Close";
     return;
   }
-  setTalkLabel("Starting", false);
   voiceStatus("Allow the microphone, then speak.");
   let micStream = null;
   try {
@@ -180,6 +186,7 @@ async function startVoice() {
   } catch (error) {
     setTalkLabel("Talk", false);
     voiceStatus(microphoneMessage(error));
+    if (end) end.textContent = "Close";
     return;
   }
   unlockSpokenAudio();
@@ -203,6 +210,7 @@ async function startVoice() {
   });
   voice.call = call;
   voice.live = true;
+  window.voiceLive = true;
   call.on("state-change", (state) => {
     if (state === "connecting" || state === "ringing") voiceStatus("Connecting.");
     if (state === "active") {
@@ -216,6 +224,7 @@ async function startVoice() {
     voiceStatus("Listening. Speak in Assamese, Bengali, Hindi, or English.");
   });
   call.on("transcript", () => paintTranscript());
+  call.on("volume-level", (level) => setVoiceLevel(level));
   call.on("error", (error) => {
     const text = voiceError(error);
     stopVoice(true);
@@ -224,7 +233,12 @@ async function startVoice() {
   call.on("call-end", ({ reason } = {}) => {
     if (!voice.live) return;
     stopVoice(reason === "failed");
-    if (reason === "failed") voiceStatus("The voice call ended before it connected.");
+    if (reason === "failed") {
+      showVoiceStage(true);
+      voiceStatus("The voice call ended before it connected.");
+      const close = document.getElementById("voice-end");
+      if (close) close.textContent = "Close";
+    }
   });
   try {
     await call.start();
@@ -240,9 +254,32 @@ async function startVoice() {
 const talk = document.getElementById("ask-talk");
 if (talk) talk.addEventListener("click", () => startVoice());
 
+const voiceEnd = document.getElementById("voice-end");
+if (voiceEnd) {
+  voiceEnd.addEventListener("click", () => {
+    if (voice.live) stopVoice();
+    else {
+      voiceStatus("");
+      showVoiceStage(false);
+    }
+  });
+}
+
 const originalNew = document.getElementById("ask-new");
 if (originalNew) {
   originalNew.addEventListener("click", () => {
     if (voice.live) stopVoice();
+    else showVoiceStage(false);
   });
 }
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  const stage = document.getElementById("voice-stage");
+  if (!stage || stage.hidden) return;
+  if (voice.live) stopVoice();
+  else {
+    voiceStatus("");
+    showVoiceStage(false);
+  }
+});

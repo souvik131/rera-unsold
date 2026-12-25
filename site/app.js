@@ -1353,31 +1353,11 @@ function conversationId(fresh) {
 }
 
 function rememberAsk() {
-  const messages = askThread.filter((message) => !message.pending).map((message) => ({
-    role: message.role,
-    text: message.text || "",
-    picks: message.picks || [],
-  }));
-  localStorage.setItem(ASK_STORE, JSON.stringify({ id: conversationId(), messages }));
-}
-
-function showStoredAsk(messages) {
-  askThread.splice(0, askThread.length);
-  for (const message of messages || []) {
-    if (!message || (message.role !== "user" && message.role !== "assistant")) continue;
-    askThread.push({
-      role: message.role,
-      text: message.text || "",
-      picks: message.picks || [],
-      proposals: [],
-      steps: [],
-      pending: false,
-    });
-  }
-  paintAsk();
+  localStorage.removeItem(ASK_STORE);
 }
 
 function showDesk(which) {
+  if (which !== "ask" && window.voiceLive && typeof stopVoice === "function") stopVoice();
   document.body.dataset.desk = which;
   document.getElementById("tab-ask").setAttribute("aria-selected", which === "ask" ? "true" : "false");
   document.getElementById("tab-inventory").setAttribute("aria-selected", which === "inventory" ? "true" : "false");
@@ -1482,6 +1462,10 @@ function paintAsk() {
   const log = document.getElementById("ask-log");
   const previous = log.scrollTop;
   const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 140;
+  if (!askThread.length) {
+    log.innerHTML = `<div class="ask-empty"><h2>Ask about a customer</h2><p>Type what they want. Start with the property type: new flat, resale, rent, commercial, or land.</p></div>`;
+    return;
+  }
   log.innerHTML = askThread.map((message, index) => {
     if (message.role === "user") {
       return `<div class="ask-msg user"><p>${escapeHtml(message.text)}</p></div>`;
@@ -1505,7 +1489,7 @@ function paintAsk() {
       return `<div class="ask-proposal"><p>${escapeHtml(label)}</p>${button}${saved ? `<p>${escapeHtml(saved)}</p>` : ""}</div>`;
     }).join("");
     const answer = message.text ? `<p>${escapeHtml(message.text)}</p>` : "";
-    return `<div class="ask-msg">${trail ? `<ul class="ask-steps">${trail}</ul>` : ""}${now}${answer}<div class="ask-cards">${cards}${proposals}</div></div>`;
+    return `<div class="ask-msg assistant">${trail ? `<ul class="ask-steps">${trail}</ul>` : ""}${now}${answer}<div class="ask-cards">${cards}${proposals}</div></div>`;
   }).join("");
   log.scrollTop = nearBottom ? log.scrollHeight : previous;
 }
@@ -1668,28 +1652,9 @@ document.getElementById("ask-form").addEventListener("submit", async (event) => 
   send.textContent = "Ask";
 });
 
-(function restoreAsk() {
-  let stored = null;
-  try {
-    stored = JSON.parse(localStorage.getItem(ASK_STORE) || "null");
-  } catch (err) {
-    stored = null;
-  }
-  if (stored && stored.id && Array.isArray(stored.messages) && stored.messages.length) {
-    sessionStorage.setItem("parramato-chat", stored.id);
-    showStoredAsk(stored.messages);
-  }
-  const id = sessionStorage.getItem("parramato-chat");
-  if (!id) return;
-  fetch("/api/ask", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ restore: true, conversation: id }),
-  }).then((res) => (res.ok ? res.json() : null)).then((payload) => {
-    if (!payload || !Array.isArray(payload.messages)) return;
-    if (payload.messages.length <= askThread.length) return;
-    if (payload.conversation) sessionStorage.setItem("parramato-chat", payload.conversation);
-    showStoredAsk(payload.messages);
-    rememberAsk();
-  }).catch(() => {});
+(function startFreshAsk() {
+  localStorage.removeItem(ASK_STORE);
+  sessionStorage.removeItem("parramato-chat");
+  conversationId(true);
+  paintAsk();
 })();

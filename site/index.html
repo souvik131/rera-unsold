@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=50">
+  <link rel="stylesheet" href="styles.css?v=51">
   <script>
     (function () {
       var c = localStorage.getItem("parramato-theme") || "system";
@@ -60,7 +60,7 @@
   <section id="ask" class="ask">
     <div class="ask-head">
       <h1>Ask for a customer</h1>
-      <p class="ask-note">Talk or type about a customer. Say what type of property they want: new flat, resale, rent, commercial, or land. A note is kept only when you confirm it.</p>
+      <p class="ask-note">Type about a customer, or tap Talk for a spoken conversation. Start with the property type: new flat, resale, rent, commercial, or land. A note is kept only when you confirm it.</p>
     </div>
     <div id="ask-log" class="ask-log" aria-live="polite"></div>
     <form id="ask-form" class="ask-form">
@@ -70,13 +70,24 @@
         <button type="button" id="ask-new">New customer</button>
       </div>
       <label class="sr" for="ask-q">Customer requirement</label>
-      <textarea id="ask-q" rows="2" placeholder="New flat, 2 BHK under 70 lakh near Beltola. Or resale, rent, commercial, or land."></textarea>
-      <div class="ask-actions">
-        <button type="button" id="ask-talk" aria-pressed="false">Talk</button>
-        <button type="submit" id="ask-send">Ask</button>
+      <div class="ask-composer">
+        <textarea id="ask-q" rows="2" placeholder="New flat, 2 BHK under 70 lakh near Beltola. Or resale, rent, commercial, or land."></textarea>
+        <div class="ask-actions">
+          <button type="button" id="ask-talk" aria-pressed="false">Talk</button>
+          <button type="submit" id="ask-send">Ask</button>
+        </div>
       </div>
-      <p id="ask-voice-status" class="ask-voice-status" aria-live="polite"></p>
     </form>
+    <div id="voice-stage" class="voice-stage" hidden>
+      <p class="voice-kicker">Spoken conversation</p>
+      <div id="voice-orb" class="voice-orb" aria-hidden="true"></div>
+      <p id="ask-voice-status" class="ask-voice-status" aria-live="polite">Allow the microphone, then speak.</p>
+      <div class="voice-captions">
+        <p id="voice-user-line" class="voice-user-line"></p>
+        <p id="voice-assistant-line" class="voice-assistant-line"></p>
+      </div>
+      <button type="button" id="voice-end">End</button>
+    </div>
   </section>
   <header class="mast rera-only">
     <p class="kicker">Assam Real Estate Regulatory Authority · read 25 December 2026</p>
@@ -166,10 +177,10 @@
   <script src="maps-key.js"></script>
   <script src="inventory.js?v=12"></script>
   <script src="theme.js?v=2"></script>
-  <script src="app.js?v=52"></script>
+  <script src="app.js?v=53"></script>
   <script src="listings.js?v=9"></script>
   <script src="https://cdn.jsdelivr.net/gh/bolna-ai/web-call@v3.2.0/dist/bolna-web-call.min.js"></script>
-  <script src="voice.js?v=5"></script>
+  <script src="voice.js?v=6"></script>
   <script>
     fetch("/api/me").then(function (res) {
       return res.ok ? res.json() : null;
