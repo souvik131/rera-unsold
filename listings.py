@@ -824,7 +824,8 @@ def already_imported(raw):
     if not needle:
         return False
     for row in load_listings():
-        if " ".join(str(row.get("raw") or "").split()).lower() == needle:
+        existing = " ".join(str(row.get("raw") or "").split()).lower()
+        if existing and (existing == needle or existing in needle or needle in existing):
             return True
     return False
 
