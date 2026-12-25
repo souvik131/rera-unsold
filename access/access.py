@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import bolna
 import desk
+import leads
 import listings
 
 ALLOW = Path(os.environ.get("PARRAMATO_ALLOW", "/etc/parramato/allowed-emails.txt"))
@@ -212,6 +213,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send_json(200, listings.book_payload())
             return
+        if path == "/api/leads":
+            if not self.caller():
+                self.send_json(401, {"error": "Sign in required."})
+                return
+            self.send_json(200, {"leads": leads.load_leads()})
+            return
         if path.startswith("/api/media/"):
             if not self.require_user():
                 return
@@ -267,6 +274,24 @@ class Handler(BaseHTTPRequestHandler):
                 return
             homes = data.get("homes") if isinstance(data.get("homes"), list) else []
             self.send_events(self.ask_events(messages, homes, data.get("conversation")))
+            return
+        if path == "/api/qualify":
+            if not self.same_origin() or not self.caller():
+                self.send_json(401, {"error": "Sign in required."})
+                return
+            data = self.read_json(300000)
+            if not isinstance(data, dict):
+                self.send_json(400, {"error": "Send the customer's answers."})
+                return
+            messages = data.get("messages")
+            if not isinstance(messages, list):
+                self.send_json(400, {"error": "Send the customer's answers."})
+                return
+            try:
+                self.send_json(200, leads.qualify(messages, self.caller()))
+            except Exception as exc:
+                print(f"qualify failed {type(exc).__name__}: {str(exc)[:200]}", flush=True)
+                self.send_json(500, {"error": "The lead could not be read. Please try again."})
             return
         if path == "/api/notes":
             if not self.same_origin() or not self.caller():

@@ -1360,6 +1360,7 @@ function showDesk(which) {
   if (which !== "ask" && window.voiceLive && typeof stopVoice === "function") stopVoice();
   document.body.dataset.desk = which;
   document.getElementById("tab-ask").setAttribute("aria-selected", which === "ask" ? "true" : "false");
+  document.getElementById("tab-leads").setAttribute("aria-selected", which === "leads" ? "true" : "false");
   document.getElementById("tab-inventory").setAttribute("aria-selected", which === "inventory" ? "true" : "false");
   if (which === "inventory") {
     pinTable();
@@ -1553,6 +1554,7 @@ async function readAsk(res, message) {
 }
 
 document.getElementById("tab-ask").addEventListener("click", () => showDesk("ask"));
+document.getElementById("tab-leads").addEventListener("click", () => showDesk("leads"));
 document.getElementById("tab-inventory").addEventListener("click", () => showDesk("inventory"));
 
 document.getElementById("ask-log").addEventListener("click", async (event) => {
