@@ -280,6 +280,18 @@ class VoiceSession:
                 result = agent.call_tool(name, args, key)
             except Exception:
                 result = {"error": "That lookup failed."}
+            if (
+                name == "search_homes"
+                and isinstance(result, dict)
+                and not result.get("projects")
+                and str(args.get("handover") or "").strip().lower() == "next_3_months"
+            ):
+                wider = dict(args)
+                wider["handover"] = "any"
+                try:
+                    result = agent.call_tool(name, wider, key)
+                except Exception:
+                    pass
             if self.mode == "qualify" and name == "search_listings":
                 result = strip_listing_phones(result)
             spoken = agent.tool_status(name, args, result if isinstance(result, dict) else {})
