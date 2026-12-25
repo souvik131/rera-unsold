@@ -23,7 +23,7 @@ INV = ROOT / "site" / "inventory.js"
 ASKING = ROOT / "site" / "asking.json"
 NOTES = Path(os.environ.get("PARRAMATO_NOTES", ROOT / "data" / "notes.json"))
 MODEL = "gemini-3.8-flash"
-KINDS = {"price", "brochure", "geo", "site", "floor", "vastu", "video", "photo"}
+KINDS = {"price", "brochure", "geo", "site", "floor", "vastu", "video", "photo", "contact"}
 TAGS = {"project", "flat", "builder"}
 
 SYSTEM = """You are the Parramato assistant for a broker in Guwahati.
@@ -40,8 +40,9 @@ Use calculate when the broker asks for an EMI or a price per square foot, and pu
 When the broker states a fact to remember, add a proposal. Do not say it has been saved.
 Write for a broker, in plain words. Do not mention tools, groups, filings, or registration numbers.
 Reply with JSON only:
-{"reply":"short answer to what the customer asked","picks":[{"reg":"","reason":"how this home fits what they asked","group":"priced"}],"proposals":[{"tag":"project","reg":"","builder":"","kind":"price","text":"","url":"","amount":null,"bhk":"","floor":"","facing":""}]}
-kind is one of price, brochure, geo, site, floor, vastu, video, photo.
+{"reply":"short answer to what the customer asked","picks":[{"reg":"","reason":"how this home fits what they asked","group":"priced"}],"proposals":[{"tag":"project","reg":"","builder":"","kind":"price","text":"","url":"","amount":null,"bhk":"","floor":"","facing":"","phone":"","role":""}]}
+kind is one of price, brochure, geo, site, floor, vastu, video, photo, contact.
+A contact number found in the conversation is kind contact. Put the number in phone, and the role as owner, guard, builder, or broker.
 tag is project, flat, or builder. A floor, facing, vastu, or a price for one home uses tag flat.
 If homes were already suggested, a follow-up is about those homes. Answer the question they just asked and return the same registrations. Do not search again unless the requirement changed.
 """
@@ -930,6 +931,8 @@ def clean_proposal(proposal):
         "bhk": clean_bhk(proposal.get("bhk")),
         "floor": str(proposal.get("floor") or "")[:20],
         "facing": str(proposal.get("facing") or "")[:20],
+        "phone": str(proposal.get("phone") or "")[:20],
+        "role": str(proposal.get("role") or "")[:20],
         "source": proposal.get("source") or "",
     }
 
@@ -1002,6 +1005,8 @@ def store_note(data, email):
         "bhk": clean_bhk(data.get("bhk")),
         "floor": str(data.get("floor") or "")[:20],
         "facing": str(data.get("facing") or "")[:20],
+        "phone": str(data.get("phone") or "")[:20],
+        "role": str(data.get("role") or "")[:20],
         "source": "web" if data.get("source") == "web" else "conversation",
         "by": email,
         "at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
@@ -1010,11 +1015,27 @@ def store_note(data, email):
         raise ValueError("Say which home that note belongs to.")
     if tag != "builder":
         known = {row.get("reg") for row in load_inventory()}
-        if note["reg"] not in known:
+        listing_id = note["reg"]
+        if note["reg"] not in known and not listing_id.startswith("lst"):
             raise ValueError("That home is not in the inventory.")
+        if listing_id.startswith("lst"):
+            import listings
+            if not listings.find_listing(listing_id):
+                raise ValueError("That listing is not on the desk.")
     if tag == "builder" and not note["builder"]:
         raise ValueError("Say which builder that note belongs to.")
     notes = load_notes()
     notes.append(note)
     save_notes(notes[-400:])
+    if kind == "contact":
+        import listings
+        phone = listings.clean_phone(note.get("phone") or note.get("text"))
+        if not phone:
+            raise ValueError("That contact number could not be read.")
+        listings.add_contact(note["reg"], {
+            "phone": phone,
+            "role": note.get("role") or "owner",
+            "name": "",
+        }, email)
+        note["phone"] = phone
     return note

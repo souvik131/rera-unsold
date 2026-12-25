@@ -460,6 +460,22 @@ TOOLS = [{
                     "bhk": {"type": "string"},
                     "floor": {"type": "string"},
                     "facing": {"type": "string"},
+                    "phone": {"type": "string"},
+                    "role": {"type": "string"},
+                },
+            },
+        },
+        {
+            "name": "search_listings",
+            "description": "Search resale and rent listings on the desk. kind is resale_residential, resale_commercial, rent_residential, or rent_commercial.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "kind": {"type": "string"},
+                    "bhk": {"type": "string"},
+                    "area": {"type": "string"},
+                    "query": {"type": "string"},
+                    "budget_max": {"type": "number"},
                 },
             },
         },
@@ -488,6 +504,9 @@ def call_tool(name, args, key):
         return web_search(key, args)
     if name == "draft_note":
         return draft_note(args)
+    if name == "search_listings":
+        import listings
+        return listings.search_listings(args)
     return {"error": "That action is not available."}
 
 
@@ -524,6 +543,9 @@ def tool_status(name, args, result):
         return "Looking that up on the web."
     if name == "draft_note":
         return "Drafted a note. It is kept only if you confirm it."
+    if name == "search_listings":
+        count = (result or {}).get("matched")
+        return f"Found {count} listings on the desk."
     return ""
 
 

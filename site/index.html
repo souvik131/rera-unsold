@@ -2,13 +2,18 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Guwahati unsold inventory · Assam RERA</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0a0a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Parramato">
+  <title>Parramato inventory</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/logo.png">
   <link rel="icon" href="/favicon.png" type="image/png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=40">
+  <link rel="stylesheet" href="styles.css?v=42">
   <script>
     (function () {
       var c = localStorage.getItem("parramato-theme") || "system";
@@ -69,12 +74,17 @@
       <button type="submit" id="ask-send">Ask</button>
     </form>
   </section>
-  <header class="mast">
-    <p class="kicker">Assam Real Estate Regulatory Authority · read 1 December 2026</p>
+  <header class="mast rera-only">
+    <p class="kicker">Assam Real Estate Regulatory Authority · read 25 December 2026</p>
     <h1>Unsold inventory in Guwahati</h1>
   </header>
 
-  <main id="inventory">
+  <div class="book-bar">
+    <div class="filters" id="book-tabs" role="tablist" aria-label="Which inventory to show"></div>
+  </div>
+  <section id="book" class="book" hidden></section>
+
+  <main id="inventory" class="rera-only">
     <section class="hero" id="hero" aria-live="polite"></section>
 
     <section class="map-block" aria-label="Unsold flats by locality">
@@ -149,7 +159,8 @@
   <script src="maps-key.js"></script>
   <script src="inventory.js?v=12"></script>
   <script src="theme.js?v=2"></script>
-  <script src="app.js?v=47"></script>
+  <script src="app.js?v=49"></script>
+  <script src="listings.js?v=4"></script>
   <script>
     fetch("/api/me").then(function (res) {
       return res.ok ? res.json() : null;

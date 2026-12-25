@@ -127,6 +127,77 @@ body:not([data-desk="inventory"]) {
 body:not([data-desk="inventory"]) .mast,
 body:not([data-desk="inventory"]) #inventory { display: none; }
 body[data-desk="inventory"] #ask { display: none; }
+body:not([data-desk="inventory"]) .book-bar,
+body:not([data-desk="inventory"]) #book { display: none; }
+body[data-book-kind]:not([data-book-kind="rera"]) .rera-only { display: none; }
+.book-bar { padding: 12px 28px 0; }
+.book { padding: 12px 28px 40px; }
+.book-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; margin-bottom: 16px; }
+.book-head h2 { margin: 0 0 6px; font-size: 24px; }
+.book-head p, .muted { color: var(--muted); margin: 0; }
+.book-head button, .listing-form button, .contact-form button, .geo-form button, .file-btn {
+  appearance: none;
+  border: 1px solid var(--pine);
+  background: var(--pine);
+  color: var(--on-fill);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+.listing-grid { display: grid; gap: 10px; }
+.listing-card {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: inherit;
+  border-radius: 12px;
+  padding: 10px;
+  font: inherit;
+  cursor: pointer;
+}
+.listing-thumb {
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--mark);
+  color: var(--muted);
+  font-size: 12px;
+}
+.listing-thumb img, .media-grid img, .media-grid video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.listing-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.listing-copy span { color: var(--muted); font-size: 12px; }
+.listing-facts { display: grid; gap: 8px; margin: 12px 0; }
+.listing-facts div { display: grid; grid-template-columns: 120px 1fr; gap: 8px; }
+.listing-facts dt { color: var(--muted); }
+.listing-facts dd { margin: 0; }
+.media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.media-grid figure { margin: 0; }
+.media-grid img, .media-grid video { height: 120px; border-radius: 8px; background: #000; }
+.media-grid span { display: block; color: var(--muted); font-size: 11px; margin-top: 4px; }
+.contact-list { padding-left: 18px; }
+.listing-form, .contact-form, .geo-form, .upload-form { display: grid; gap: 8px; margin: 12px 0; }
+.listing-form label, .upload-form label { display: grid; gap: 4px; }
+.listing-form input, .listing-form textarea, .listing-form select,
+.contact-form input, .contact-form select, .geo-form input, .upload-form select {
+  font: inherit;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+}
+.file-btn { position: relative; overflow: hidden; text-align: center; }
+.file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.extras { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.extras h3 { margin: 16px 0 8px; font-size: 14px; }
 .ask {
   flex: 1;
   min-height: 0;
@@ -367,6 +438,7 @@ main {
   padding: 6px 10px;
   cursor: pointer;
 }
+#home-modal-map[hidden] { display: none; }
 #home-modal-map {
   height: 320px;
   margin-top: 14px;
@@ -645,7 +717,10 @@ td.late { font-weight: 600; }
 
 @media (max-width: 800px) {
   html, body { overflow-x: clip; }
-  .top, .mast, main { padding-left: 16px; padding-right: 16px; }
+  .top, .mast, main, .book, .book-bar { padding-left: 16px; padding-right: 16px; }
+  .book-head { flex-direction: column; }
+  .listing-facts div { grid-template-columns: 1fr; }
+  .contact-form, .geo-form { grid-template-columns: 1fr; }
   .top { flex-wrap: wrap; align-items: flex-start; }
   .brand { min-width: 0; }
   .brand img { height: 28px; }

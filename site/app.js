@@ -1392,6 +1392,7 @@ function openHome(reg) {
   document.getElementById("home-modal-title").textContent = row.name;
   document.getElementById("home-modal-place").textContent = [row.area, row.location].filter(Boolean).join(" · ");
   document.getElementById("home-modal-body").innerHTML = columnFacts(row) + homeFacts(row);
+  document.getElementById("home-modal-map").hidden = false;
   modal.hidden = false;
   document.body.classList.add("modal-open");
   paintHomeMap(row);
@@ -1469,6 +1470,7 @@ const NOTE_LABEL = {
   vastu: "Vastu",
   video: "Video",
   photo: "Photos",
+  contact: "Contact",
 };
 
 function paintAsk() {
@@ -1492,7 +1494,7 @@ function paintAsk() {
     }).join("");
     const proposals = (message.proposals || []).map((proposal, proposalIndex) => {
       const saved = proposal.saved ? "Kept." : "";
-      const label = [NOTE_LABEL[proposal.kind] || "Note", proposal.bhk && `${proposal.bhk} BHK`, proposal.floor && `floor ${proposal.floor}`, proposal.facing, proposal.amount && rupee(proposal.amount), proposal.text].filter(Boolean).join(". ");
+      const label = [NOTE_LABEL[proposal.kind] || "Note", proposal.bhk && `${proposal.bhk} BHK`, proposal.floor && `floor ${proposal.floor}`, proposal.facing, proposal.amount && rupee(proposal.amount), proposal.phone, proposal.role, proposal.text].filter(Boolean).join(". ");
       const button = proposal.saved ? "" : `<button type="button" data-save="${index}:${proposalIndex}">Keep this</button>`;
       return `<div class="ask-proposal"><p>${escapeHtml(label)}</p>${button}${saved ? `<p>${escapeHtml(saved)}</p>` : ""}</div>`;
     }).join("");

@@ -5,11 +5,13 @@ import json
 import os
 import re
 import sys
+from email.parser import BytesParser
+from email.policy import HTTP
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import desk
+import listings
 
 ALLOW = Path(os.environ.get("PARRAMATO_ALLOW", "/etc/parramato/allowed-emails.txt"))
 ADMIN_FILE = Path(os.environ.get("PARRAMATO_ADMIN_FILE", "/etc/parramato/admin-email"))
@@ -120,6 +122,54 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return data if isinstance(data, dict) else None
 
+    def read_multipart(self, limit=50_000_000):
+        kind = self.headers.get("Content-Type") or ""
+        if "multipart/form-data" not in kind.lower():
+            return None
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return None
+        if length <= 0 or length > limit:
+            return None
+        raw = self.rfile.read(length)
+        message = BytesParser(policy=HTTP).parsebytes(
+            b"Content-Type: " + kind.encode() + b"\r\n\r\n" + raw
+        )
+        fields = {}
+        files = {}
+        for part in message.iter_parts():
+            name = part.get_param("name", header="content-disposition")
+            if not name:
+                continue
+            filename = part.get_filename()
+            payload = part.get_payload(decode=True) or b""
+            if filename:
+                files[name] = {
+                    "filename": filename,
+                    "content_type": part.get_content_type(),
+                    "data": payload,
+                }
+            else:
+                fields[name] = payload.decode(errors="replace")
+        return {"fields": fields, "files": files}
+
+    def send_file(self, path, content_type):
+        data = path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", content_type or "application/octet-stream")
+        self.send_header("Cache-Control", "private, max-age=3600")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def require_user(self):
+        if not self.caller():
+            self.send_json(401, {"error": "Sign in required."})
+            return False
+        return True
+
     def payload(self):
         emails = read_emails()
         admin = admin_email()
@@ -155,6 +205,23 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(401, {"error": "Sign in required."})
                 return
             self.send_json(200, {"notes": desk.load_notes()})
+            return
+        if path == "/api/book":
+            if not self.require_user():
+                return
+            self.send_json(200, listings.book_payload())
+            return
+        if path.startswith("/api/media/"):
+            if not self.require_user():
+                return
+            media_id = path.rsplit("/", 1)[-1]
+            found = listings.media_meta(media_id)
+            if not found:
+                self.send_json(404, {"error": "That file is not on the desk."})
+                return
+            suffix = found.suffix.lower()
+            types = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}
+            self.send_file(found, types.get(suffix, "application/octet-stream"))
             return
         if path in ("/access", "/access/"):
             if self.caller() != admin_email():
@@ -194,6 +261,101 @@ class Handler(BaseHTTPRequestHandler):
                 return
             try:
                 self.send_json(200, {"note": desk.store_note(data, self.caller())})
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+            return
+        if path == "/api/listings":
+            if not self.same_origin() or not self.require_user():
+                if not self.caller():
+                    return
+                self.send_json(403, {"error": "That request was refused."})
+                return
+            data = self.read_json(120000)
+            if not isinstance(data, dict):
+                self.send_json(400, {"error": "Send the listing."})
+                return
+            try:
+                self.send_json(200, {"listing": listings.store_listing(data, self.caller())})
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+            return
+        if path == "/api/listings/parse":
+            if not self.same_origin() or not self.require_user():
+                if not self.caller():
+                    return
+                self.send_json(403, {"error": "That request was refused."})
+                return
+            data = self.read_json(120000)
+            if not isinstance(data, dict):
+                self.send_json(400, {"error": "Paste the listing text."})
+                return
+            try:
+                self.send_json(200, {"listing": listings.parse_listing(data.get("text"))})
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+            return
+        if path == "/api/overlay":
+            if not self.same_origin() or not self.require_user():
+                if not self.caller():
+                    return
+                self.send_json(403, {"error": "That request was refused."})
+                return
+            data = self.read_json()
+            if not isinstance(data, dict):
+                self.send_json(400, {"error": "Send the property update."})
+                return
+            try:
+                pid = data.get("id") or data.get("reg")
+                if data.get("phone"):
+                    overlay = listings.add_contact(pid, data, self.caller())
+                elif data.get("maps_url") or data.get("lat") not in (None, "") or data.get("lng") not in (None, ""):
+                    overlay = listings.set_geo(pid, data.get("lat"), data.get("lng"), data.get("maps_url") or "", data.get("place") or "")
+                else:
+                    raise ValueError("Send a contact number or a location.")
+                self.send_json(200, {"overlay": overlay})
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+            return
+        if path == "/api/geo":
+            if not self.same_origin() or not self.require_user():
+                if not self.caller():
+                    return
+                self.send_json(403, {"error": "That request was refused."})
+                return
+            data = self.read_json()
+            if not isinstance(data, dict):
+                self.send_json(400, {"error": "Send a location."})
+                return
+            pin = listings.resolve_pin(data.get("maps_url") or "", data.get("lat"), data.get("lng"))
+            if not pin:
+                self.send_json(400, {"error": "That location could not be placed."})
+                return
+            self.send_json(200, pin)
+            return
+        if path == "/api/media":
+            if not self.same_origin() or not self.require_user():
+                if not self.caller():
+                    return
+                self.send_json(403, {"error": "That request was refused."})
+                return
+            payload = self.read_multipart()
+            if not payload:
+                self.send_json(400, {"error": "Send a photo or a video."})
+                return
+            uploaded = payload["files"].get("file") or next(iter(payload["files"].values()), None)
+            if not uploaded:
+                self.send_json(400, {"error": "Send a photo or a video."})
+                return
+            try:
+                item = listings.attach_media(
+                    payload["fields"].get("id") or payload["fields"].get("reg"),
+                    uploaded["filename"],
+                    uploaded["content_type"],
+                    uploaded["data"],
+                    payload["fields"].get("tag") or "",
+                    self.caller(),
+                )
+                self.send_json(200, {"media": item})
             except ValueError as exc:
                 self.send_json(400, {"error": str(exc)})
             return
