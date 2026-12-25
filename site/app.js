@@ -1358,6 +1358,7 @@ function rememberAsk() {
 
 function showDesk(which) {
   if (which !== "ask" && window.voiceLive && typeof stopVoice === "function") stopVoice();
+  if (which !== "leads" && window.leadVoiceLive && typeof stopLeadVoice === "function") stopLeadVoice();
   document.body.dataset.desk = which;
   document.getElementById("tab-ask").setAttribute("aria-selected", which === "ask" ? "true" : "false");
   document.getElementById("tab-leads").setAttribute("aria-selected", which === "leads" ? "true" : "false");

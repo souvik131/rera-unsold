@@ -1,19 +1,22 @@
-const leadThread = [];
-const FIRST_LEAD_QUESTION = "What type of property is the customer interested in? A new flat, a resale home, resale commercial, a home for rent, commercial for rent, or land.";
+const leadVoice = {
+  live: false,
+  call: null,
+  userText: "",
+  assistantText: "",
+  saved: false,
+};
 let savedLeads = [];
 let currentLead = null;
 
 function leadFacts(lead) {
   if (!lead) return "";
   const rows = [
-    ["Type", lead.property_label || lead.property_type],
-    ["Bedrooms", lead.bhk ? `${lead.bhk} BHK` : ""],
+    ["Language", lead.language_label || lead.language],
+    ["Property", lead.use_label || lead.use || lead.property_label],
+    ["Looking to", lead.deal_label || lead.deal],
+    ["Location", lead.locality],
+    ["Size", lead.size || (lead.bhk ? `${lead.bhk} BHK` : "")],
     ["Budget", lead.budget],
-    ["Locality", lead.locality],
-    ["Move", lead.move],
-    ["Payment", lead.finance],
-    ["Site visit", lead.site_visit],
-    ["Name", lead.name],
     ["Phone", lead.phone],
   ].filter((row) => row[1]);
   return rows.map((row) => `<p><strong>${escapeHtml(row[0])}</strong> ${escapeHtml(row[1])}</p>`).join("");
@@ -34,31 +37,55 @@ function paintLeadList() {
     return;
   }
   host.innerHTML = savedLeads.slice().reverse().map((lead) => {
-    const title = lead.name || "Customer";
-    return `<div class="lead-saved"><p><strong>${escapeHtml(title)}</strong></p><p>${escapeHtml(lead.summary || "")}</p><p>${escapeHtml(lead.phone || "")}</p></div>`;
+    const title = lead.phone || lead.name || "Customer";
+    return `<div class="lead-saved"><p><strong>${escapeHtml(title)}</strong></p><p>${escapeHtml(lead.summary || "")}</p></div>`;
   }).join("");
 }
 
-function paintLeadChat() {
-  const log = document.getElementById("lead-log");
-  if (!log) return;
-  log.innerHTML = leadThread.map((message) => {
-    if (message.role === "user") return `<div class="ask-msg user"><p>${escapeHtml(message.text)}</p></div>`;
-    const now = message.pending ? `<p class="ask-now">Reading the answer.</p>` : "";
-    const answer = message.text ? `<p>${escapeHtml(message.text)}</p>` : "";
-    return `<div class="ask-msg assistant">${now}${answer}</div>`;
-  }).join("");
-  log.scrollTop = log.scrollHeight;
+function leadStatus(text) {
+  const node = document.getElementById("lead-voice-status");
+  if (node) node.textContent = text || "";
 }
 
-function startLeadChat() {
-  leadThread.splice(0, leadThread.length);
-  currentLead = null;
-  leadThread.push({ role: "assistant", text: FIRST_LEAD_QUESTION, pending: false });
-  paintLeadChat();
-  paintLeadNow();
-  const input = document.getElementById("lead-q");
-  if (input) input.focus();
+function paintLeadCaptions() {
+  const user = document.getElementById("lead-user-line");
+  const assistant = document.getElementById("lead-assistant-line");
+  if (user) user.textContent = leadVoice.userText || "";
+  if (assistant) assistant.textContent = leadVoice.assistantText || "";
+}
+
+function setLeadLevel(level) {
+  const orb = document.getElementById("lead-orb");
+  if (!orb) return;
+  const scale = 1 + Math.max(0, Math.min(1, Number(level) || 0)) * 0.28;
+  orb.style.transform = `scale(${scale.toFixed(3)})`;
+}
+
+function setLeadTalk(live) {
+  const button = document.getElementById("lead-talk");
+  const stage = document.querySelector(".lead-voice");
+  if (button) button.textContent = live ? "End" : "Start";
+  if (stage) stage.classList.toggle("listening", Boolean(live));
+  window.leadVoiceLive = Boolean(live);
+}
+
+function leadTranscript() {
+  if (!leadVoice.call || typeof leadVoice.call.getTranscript !== "function") return [];
+  return (leadVoice.call.getTranscript() || [])
+    .filter((line) => line && !line.removed && !line.interim && line.text)
+    .map((line) => ({
+      role: line.role === "user" ? "user" : "assistant",
+      text: String(line.text || "").trim(),
+    }));
+}
+
+function paintLeadTranscript() {
+  const lines = leadTranscript();
+  for (const line of lines) {
+    if (line.role === "user") leadVoice.userText = line.text;
+    else leadVoice.assistantText = line.text;
+  }
+  paintLeadCaptions();
 }
 
 async function loadSavedLeads() {
@@ -72,51 +99,121 @@ async function loadSavedLeads() {
   paintLeadList();
 }
 
-document.getElementById("lead-new").addEventListener("click", () => startLeadChat());
-
-document.getElementById("lead-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const input = document.getElementById("lead-q");
-  const text = input.value.trim();
-  if (!text) return;
-  input.value = "";
-  leadThread.push({ role: "user", text, pending: false });
-  const reply = { role: "assistant", text: "", pending: true };
-  leadThread.push(reply);
-  paintLeadChat();
-  const send = document.getElementById("lead-send");
-  send.disabled = true;
-  send.textContent = "Working";
+async function finishLeadFromSpeech() {
+  const messages = leadTranscript();
+  if (!messages.some((message) => message.role === "user")) return;
   try {
     const res = await fetch("/api/qualify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        messages: leadThread.filter((message) => message !== reply).map((message) => ({
-          role: message.role,
-          text: message.text,
-        })),
-      }),
+      body: JSON.stringify({ messages }),
     });
     const payload = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(payload.error || "The lead could not be read. Please try again.");
-    reply.pending = false;
-    reply.text = payload.reply || "Please answer the next question.";
+    if (!res.ok) return;
     currentLead = payload.lead || currentLead;
+    paintLeadNow();
     if (payload.saved) {
-      savedLeads.push(payload.saved);
-      paintLeadList();
+      leadVoice.saved = true;
+      await loadSavedLeads();
+      leadStatus("Lead saved.");
     }
-  } catch (error) {
-    reply.pending = false;
-    reply.text = error.message;
-  }
-  paintLeadChat();
-  paintLeadNow();
-  send.disabled = false;
-  send.textContent = "Send";
-  input.focus();
-});
+  } catch (err) {}
+}
 
-startLeadChat();
+function stopLeadVoice(keepStatus) {
+  const call = leadVoice.call;
+  const hadSpeech = Boolean(leadVoice.userText || leadTranscript().length);
+  leadVoice.live = false;
+  leadVoice.call = null;
+  setLeadTalk(false);
+  setLeadLevel(0);
+  if (!keepStatus) leadStatus(hadSpeech ? "Saving the lead if the answers are complete." : "Tap Start, allow the microphone, and speak with the customer.");
+  if (call) call.stop().catch(() => {});
+  if (hadSpeech) finishLeadFromSpeech();
+}
+
+async function startLeadVoice() {
+  if (leadVoice.live) {
+    stopLeadVoice();
+    return;
+  }
+  if (window.voiceLive && typeof stopVoice === "function") stopVoice();
+  const micReady = requestMicrophone();
+  leadVoice.userText = "";
+  leadVoice.assistantText = "";
+  leadVoice.saved = false;
+  currentLead = null;
+  paintLeadCaptions();
+  paintLeadNow();
+  setLeadTalk(false);
+  leadStatus("Allow the microphone, then speak.");
+  if (!window.BolnaWebCall) {
+    micReady.then(releaseMicrophone).catch(() => {});
+    leadStatus("The voice library did not load.");
+    return;
+  }
+  let micStream = null;
+  try {
+    micStream = await micReady;
+  } catch (error) {
+    leadStatus(microphoneMessage(error));
+    return;
+  }
+  unlockSpokenAudio();
+  const call = new BolnaWebCall({
+    transcript: "final",
+    audioElement: spokenAudio(),
+    getSession: async () => {
+      const res = await fetch("/api/bolna-session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "qualify" }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const err = new Error(payload.error || "The voice desk could not start.");
+        err.code = res.status === 429 ? "at_capacity" : "mint_failed";
+        throw err;
+      }
+      return payload;
+    },
+  });
+  leadVoice.call = call;
+  leadVoice.live = true;
+  setLeadTalk(true);
+  call.on("state-change", (state) => {
+    if (state === "connecting" || state === "ringing") leadStatus("Connecting.");
+    if (state === "active") leadStatus("Listening. Speak in Assamese, Bengali, Hindi, or English.");
+    if (state === "ended" && leadVoice.live) stopLeadVoice();
+  });
+  call.on("call-start", () => {
+    setLeadTalk(true);
+    leadStatus("Listening. Speak in Assamese, Bengali, Hindi, or English.");
+  });
+  call.on("transcript", () => paintLeadTranscript());
+  call.on("volume-level", (level) => setLeadLevel(level));
+  call.on("error", (error) => {
+    const text = voiceError(error);
+    stopLeadVoice(true);
+    leadStatus(text);
+  });
+  call.on("call-end", ({ reason } = {}) => {
+    if (!leadVoice.live) return;
+    stopLeadVoice(reason === "failed");
+    if (reason === "failed") leadStatus("The voice call ended before it connected.");
+  });
+  try {
+    await call.start();
+  } catch (error) {
+    stopLeadVoice(true);
+    leadStatus(voiceError(error));
+  } finally {
+    releaseMicrophone(micStream);
+  }
+}
+
+const leadTalk = document.getElementById("lead-talk");
+if (leadTalk) leadTalk.addEventListener("click", () => startLeadVoice());
+
 loadSavedLeads();
+paintLeadNow();

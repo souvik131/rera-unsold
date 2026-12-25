@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=52">
+  <link rel="stylesheet" href="styles.css?v=53">
   <script>
     (function () {
       var c = localStorage.getItem("parramato-theme") || "system";
@@ -93,23 +93,18 @@
   <section id="leads" class="ask">
     <div class="ask-head">
       <h1>Qualify a customer</h1>
-      <p class="ask-note">Answer one question at a time. When the requirement is complete, the desk saves the lead.</p>
+      <p class="ask-note">Speak with the customer. The desk asks the language, residential or commercial, buy or rent, location, size or BHK, budget, and contact number, then saves the lead.</p>
     </div>
     <div class="lead-layout">
-      <div class="lead-chat">
-        <div id="lead-log" class="ask-log" aria-live="polite"></div>
-        <form id="lead-form" class="ask-form">
-          <div class="ask-examples">
-            <button type="button" id="lead-new">New lead</button>
-          </div>
-          <label class="sr" for="lead-q">Customer answer</label>
-          <div class="ask-composer">
-            <textarea id="lead-q" rows="2" placeholder="New flat. Or 2 BHK, 70 lakh, Beltola."></textarea>
-            <div class="ask-actions">
-              <button type="submit" id="lead-send">Send</button>
-            </div>
-          </div>
-        </form>
+      <div class="lead-voice">
+        <p class="voice-kicker">Spoken qualification</p>
+        <div id="lead-orb" class="voice-orb" aria-hidden="true"></div>
+        <p id="lead-voice-status" class="ask-voice-status" aria-live="polite">Tap Start, allow the microphone, and speak with the customer.</p>
+        <div class="voice-captions">
+          <p id="lead-user-line" class="voice-user-line"></p>
+          <p id="lead-assistant-line" class="voice-assistant-line"></p>
+        </div>
+        <button type="button" id="lead-talk">Start</button>
       </div>
       <aside class="lead-book">
         <h2>Saved leads</h2>
@@ -206,11 +201,11 @@
   <script src="maps-key.js"></script>
   <script src="inventory.js?v=12"></script>
   <script src="theme.js?v=2"></script>
-  <script src="app.js?v=54"></script>
+  <script src="app.js?v=55"></script>
   <script src="listings.js?v=9"></script>
-  <script src="leads.js?v=1"></script>
   <script src="https://cdn.jsdelivr.net/gh/bolna-ai/web-call@v3.2.0/dist/bolna-web-call.min.js"></script>
   <script src="voice.js?v=6"></script>
+  <script src="leads.js?v=2"></script>
   <script>
     fetch("/api/me").then(function (res) {
       return res.ok ? res.json() : null;

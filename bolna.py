@@ -9,6 +9,7 @@ import urllib.error
 import urllib.request
 
 import desk
+import leads
 from agent import run as agent
 
 SESSION_URL = "https://api.bolna.ai/web-call/session"
@@ -22,6 +23,7 @@ VOICE_TOOLS = {
     "search_listings",
     "draft_note",
     "confirm_note",
+    "save_lead",
 }
 
 
@@ -35,6 +37,10 @@ def api_key():
 
 def agent_id():
     return env().get("BOLNA_AGENT_ID", "")
+
+
+def qualify_agent_id():
+    return env().get("BOLNA_QUALIFY_AGENT_ID", "")
 
 
 def tool_secret():
@@ -55,10 +61,11 @@ def authorized(header):
     return hmac.compare_digest(got, secret)
 
 
-def mint_session(user_data=None):
-    if not ready():
+def mint_session(user_data=None, mode="desk"):
+    chosen = qualify_agent_id() if mode == "qualify" else agent_id()
+    if not api_key() or not chosen:
         return 503, {"error": "Voice is not configured."}
-    payload = {"agent_id": agent_id()}
+    payload = {"agent_id": chosen}
     if isinstance(user_data, dict) and user_data:
         payload["user_data"] = user_data
     req = urllib.request.Request(
@@ -129,6 +136,8 @@ def run_tool(name, args, email=""):
         return {"error": "That action is not available."}
     if name == "confirm_note":
         return confirm_note(args, email)
+    if name == "save_lead":
+        return leads.save_from_voice(args, email)
     if name == "search_homes":
         kind = str(args.pop("property_type", "") or args.get("kind") or "").strip().lower().replace(" ", "_").replace("-", "_")
         if kind not in {"new_flat", "new_flats", "rera", "new"}:

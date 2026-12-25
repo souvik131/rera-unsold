@@ -246,7 +246,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(401, {"error": "Sign in required."})
                 return
             data = self.read_json() or {}
-            code, payload = bolna.mint_session(data.get("user_data"))
+            mode = "qualify" if data.get("mode") == "qualify" else "desk"
+            code, payload = bolna.mint_session(data.get("user_data"), mode)
             self.send_json(code, payload)
             return
         if path.startswith("/api/bolna-tool/"):

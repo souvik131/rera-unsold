@@ -10,36 +10,29 @@ import desk
 import listings
 
 LEADS = desk.NOTES.parent / "leads.json"
-TYPES = {
-    "new_flat": "new flat",
-    "resale_residential": "resale home",
-    "resale_commercial": "resale commercial",
-    "rent_residential": "home for rent",
-    "rent_commercial": "commercial for rent",
-    "land_sale": "land",
+LANGUAGES = {
+    "assamese": "Assamese",
+    "bengali": "Bengali",
+    "hindi": "Hindi",
+    "english": "English",
 }
-HOME_TYPES = {"new_flat", "resale_residential", "rent_residential"}
+USES = {
+    "residential": "residential",
+    "commercial": "commercial",
+}
+DEALS = {
+    "buy": "buy",
+    "rent": "rent",
+}
 QUESTIONS = {
-    "property_type": "What type of property is the customer interested in? A new flat, a resale home, resale commercial, a home for rent, commercial for rent, or land.",
-    "bhk": "How many bedrooms does the customer want?",
-    "budget": "What is the customer's budget?",
-    "locality": "Which locality should I look in?",
-    "move": "When does the customer want to move?",
-    "finance": "Will the customer pay by loan or cash?",
-    "site_visit": "Does the customer want a site visit?",
-    "name": "What is the customer's name?",
-    "phone": "What is the customer's phone number?",
+    "language": "Which language is the customer comfortable with? Assamese, Bengali, Hindi, or English.",
+    "use": "Is the customer looking for a residential or commercial property?",
+    "deal": "Does the customer want to buy or rent?",
+    "locality": "Which location does the customer prefer?",
+    "size": "What area, size, or BHK does the customer want?",
+    "budget": "What is the customer's preferred budget?",
+    "phone": "What contact number should we use to reach the customer?",
 }
-TYPE_PATTERNS = (
-    ("new_flat", re.compile(r"\b(new flats?|rera|under construction|handover|handing over)\b", re.I)),
-    ("resale_commercial", re.compile(r"\b(resale commercial|commercial resale|resale (shop|office)|second[- ]hand (shop|office))\b", re.I)),
-    ("rent_commercial", re.compile(r"\b((commercial|shop|office).{0,12}(rent|rental|lease)|(rent|rental|lease).{0,12}(commercial|shop|office))\b", re.I)),
-    ("rent_residential", re.compile(r"\b((home|house|flat|apartment).{0,12}(rent|rental|lease)|(rent|rental|lease).{0,12}(home|house|flat|apartment)|for rent)\b", re.I)),
-    ("resale_residential", re.compile(r"\b(resale|re-sale|second[- ]hand)\b", re.I)),
-    ("land_sale", re.compile(r"\b(land|plot|katha|bigha)\b", re.I)),
-    ("rent_residential", re.compile(r"\b(rent|rental|lease)\b", re.I)),
-    ("resale_commercial", re.compile(r"\b(commercial|shop|office)\b", re.I)),
-)
 
 
 def load_leads():
@@ -62,14 +55,13 @@ def save_leads(rows):
 
 def blank_lead():
     return {
-        "property_type": "",
+        "language": "",
+        "use": "",
+        "deal": "",
+        "locality": "",
+        "size": "",
         "bhk": "",
         "budget": "",
-        "locality": "",
-        "move": "",
-        "finance": "",
-        "site_visit": "",
-        "name": "",
         "phone": "",
     }
 
@@ -89,36 +81,75 @@ def latest_user(messages):
     return ""
 
 
-def clean_type(value):
-    text = str(value or "").strip().lower().replace(" ", "_").replace("-", "_")
-    aliases = {
-        "new_flats": "new_flat",
-        "rera": "new_flat",
-        "new": "new_flat",
-        "resale": "resale_residential",
-        "resale_home": "resale_residential",
-        "rent": "rent_residential",
-        "rental": "rent_residential",
-        "commercial": "resale_commercial",
-        "land": "land_sale",
-        "plot": "land_sale",
-    }
+def clean_choice(value, allowed, aliases):
+    text = str(value or "").strip().lower().replace("-", " ")
     text = aliases.get(text, text)
-    return text if text in TYPES else ""
+    return text if text in allowed else ""
+
+
+def clean_language(value):
+    return clean_choice(value, LANGUAGES, {
+        "asamiya": "assamese",
+        "axomiya": "assamese",
+        "bangla": "bengali",
+        "bengali": "bengali",
+        "hindi": "hindi",
+        "english": "english",
+    })
+
+
+def clean_use(value):
+    return clean_choice(value, USES, {
+        "resi": "residential",
+        "residence": "residential",
+        "home": "residential",
+        "flat": "residential",
+        "house": "residential",
+        "shop": "commercial",
+        "office": "commercial",
+    })
+
+
+def clean_deal(value):
+    return clean_choice(value, DEALS, {
+        "purchase": "buy",
+        "sale": "buy",
+        "buying": "buy",
+        "rental": "rent",
+        "lease": "rent",
+        "renting": "rent",
+    })
 
 
 def heuristic(messages):
     text = user_text(messages)
     lead = blank_lead()
-    for kind, pattern in TYPE_PATTERNS:
-        if pattern.search(text):
-            lead["property_type"] = kind
-            break
+    if re.search(r"\b(assamese|asamiya|axomiya)\b", text, re.I) or re.search(r"[\u0980-\u09FF]", text):
+        lead["language"] = "assamese" if re.search(r"\b(assamese|asamiya|axomiya)\b", text, re.I) else lead["language"]
+    if re.search(r"\b(bengali|bangla)\b", text, re.I):
+        lead["language"] = "bengali"
+    if re.search(r"\bhindi\b", text, re.I) or re.search(r"[\u0900-\u097F]", text):
+        lead["language"] = lead["language"] or "hindi"
+    if re.search(r"\benglish\b", text, re.I):
+        lead["language"] = "english"
+    if re.search(r"\b(commercial|shop|office)\b", text, re.I):
+        lead["use"] = "commercial"
+    elif re.search(r"\b(residential|resi|flat|apartment|home|house|bhk)\b", text, re.I):
+        lead["use"] = "residential"
+    if re.search(r"\b(rent|rental|lease)\b", text, re.I):
+        lead["deal"] = "rent"
+    elif re.search(r"\b(buy|purchase|sale|resale|new flat)\b", text, re.I):
+        lead["deal"] = "buy"
     beds = re.search(r"\b([1-9])\s*(?:bhk|bedroom|bedrooms)\b", text, re.I)
     if beds:
         lead["bhk"] = beds.group(1)
+        lead["size"] = f"{beds.group(1)} BHK"
+        lead["use"] = lead["use"] or "residential"
+    area = re.search(r"\b(\d+(?:\.\d+)?)\s*(sq\.?\s*ft|sqft|square feet|sft)\b", text, re.I)
+    if area:
+        lead["size"] = f"{area.group(1)} sq ft"
     budget = re.search(
-        r"(?:under|below|upto|up to|budget(?:\s+of)?|within)?\s*(?:rs\.?|inr|₹)?\s*(\d+(?:\.\d+)?)\s*(lakh|lakhs|lac|lacs|crore|crores|cr)\b",
+        r"(?:under|below|upto|up to|budget(?:\s+of)?|within)?\s*(?:rs\.?|inr|₹)?\s*(\d+(?:\.\d+)?)\s*(lakh|lakhs|lac|lacs|crore|crores|cr|thousand|k)\b",
         text,
         re.I,
     )
@@ -127,20 +158,6 @@ def heuristic(messages):
     place = re.search(r"\b(?:near|around|in|at)\s+([A-Za-z][A-Za-z .]{2,40})", text)
     if place:
         lead["locality"] = place.group(1).strip(" .")
-    if re.search(r"\b(loan|home loan|finance)\b", text, re.I):
-        lead["finance"] = "loan"
-    elif re.search(r"\bcash\b", text, re.I):
-        lead["finance"] = "cash"
-    if re.search(r"\b(site visit|visit the site|want to visit)\b", text, re.I):
-        lead["site_visit"] = "yes"
-    elif re.search(r"\b(no visit|not now|later)\b", text, re.I):
-        lead["site_visit"] = "no"
-    move = re.search(r"\b(?:move|moving|shift|ready)\s+(?:in|by|within)?\s*([A-Za-z0-9 ,]{3,40})", text, re.I)
-    if move:
-        lead["move"] = move.group(1).strip(" .")
-    name = re.search(r"\b(?:my name is|i am|i'm|name is)\s+([A-Za-z][A-Za-z .]{1,40})", text, re.I)
-    if name:
-        lead["name"] = name.group(1).strip(" .")
     phone = listings.clean_phone(text)
     if phone:
         lead["phone"] = phone
@@ -151,8 +168,12 @@ def merge_lead(base, extra):
     lead = blank_lead()
     for key in lead:
         value = str((extra or {}).get(key) or (base or {}).get(key) or "").strip()
-        if key == "property_type":
-            value = clean_type(value)
+        if key == "language":
+            value = clean_language(value)
+        if key == "use":
+            value = clean_use(value)
+        if key == "deal":
+            value = clean_deal(value)
         if key == "phone":
             value = listings.clean_phone(value)
         if key == "bhk":
@@ -161,14 +182,20 @@ def merge_lead(base, extra):
         if key == "locality":
             value = re.sub(r"^(near|around|in|at)\s+", "", value, flags=re.I).strip(" .")
         lead[key] = value[:80]
+    if lead["bhk"] and not lead["size"]:
+        lead["size"] = f"{lead['bhk']} BHK"
+    if lead["size"] and not lead["bhk"]:
+        match = re.search(r"\b([1-9])\s*bhk\b", lead["size"], re.I)
+        if match:
+            lead["bhk"] = match.group(1)
     return lead
 
 
 def missing_fields(lead):
-    order = ["property_type"]
-    if lead.get("property_type") in HOME_TYPES:
-        order.append("bhk")
-    order.extend(["budget", "locality", "move", "finance", "site_visit", "name", "phone"])
+    order = ["language", "use", "deal", "locality"]
+    if lead.get("use") == "residential":
+        order.append("size")
+    order.extend(["budget", "phone"])
     return [key for key in order if not lead.get(key)]
 
 
@@ -185,15 +212,15 @@ def model_extract(messages):
     prompt = (
         "You qualify a customer lead for a broker in Guwahati.\n"
         "Read the conversation. Extract only what the customer has already said. Do not invent.\n"
-        "property_type must be one of: new_flat, resale_residential, resale_commercial, "
-        "rent_residential, rent_commercial, land_sale, or empty.\n"
-        "finance is loan, cash, or empty. site_visit is yes, no, or empty.\n"
-        "Ask the next missing question, one at a time, in the language of the latest customer message.\n"
-        "Order: property type, bedroom if it is a home, budget, locality, when they want to move, "
-        "loan or cash, site visit, name, phone.\n"
+        "language is assamese, bengali, hindi, english, or empty.\n"
+        "use is residential, commercial, or empty.\n"
+        "deal is buy, rent, or empty.\n"
+        "size is the area, square feet, or BHK they asked for. bhk is the bedroom count if they named one.\n"
+        "Ask the next missing question, one at a time, in the language the customer is comfortable with.\n"
+        "Order: language, residential or commercial, buy or rent, preferred location, "
+        "area or size or BHK if it is residential, budget, contact number.\n"
         "Reply with JSON only:\n"
-        '{"reply":"","property_type":"","bhk":"","budget":"","locality":"","move":"",'
-        '"finance":"","site_visit":"","name":"","phone":""}\n\n'
+        '{"reply":"","language":"","use":"","deal":"","locality":"","size":"","bhk":"","budget":"","phone":""}\n\n'
         + "\n".join(transcript[-24:])
     )
     try:
@@ -210,35 +237,51 @@ def model_extract(messages):
 
 
 def public_lead(lead):
-    kind = lead.get("property_type") or ""
+    language = lead.get("language") or ""
+    use = lead.get("use") or ""
+    deal = lead.get("deal") or ""
     return {
-        "property_type": kind,
-        "property_label": TYPES.get(kind, ""),
+        "language": language,
+        "language_label": LANGUAGES.get(language, ""),
+        "use": use,
+        "use_label": USES.get(use, ""),
+        "deal": deal,
+        "deal_label": DEALS.get(deal, ""),
+        "locality": lead.get("locality") or "",
+        "size": lead.get("size") or "",
         "bhk": lead.get("bhk") or "",
         "budget": lead.get("budget") or "",
-        "locality": lead.get("locality") or "",
-        "move": lead.get("move") or "",
-        "finance": lead.get("finance") or "",
-        "site_visit": lead.get("site_visit") or "",
-        "name": lead.get("name") or "",
         "phone": lead.get("phone") or "",
     }
 
 
 def summary_of(lead):
     bits = [
-        TYPES.get(lead.get("property_type") or "", ""),
-        f"{lead['bhk']} BHK" if lead.get("bhk") else "",
+        LANGUAGES.get(lead.get("language") or "", ""),
+        USES.get(lead.get("use") or "", ""),
+        DEALS.get(lead.get("deal") or "", ""),
+        lead.get("size") or "",
         lead.get("budget") or "",
         lead.get("locality") or "",
-        lead.get("move") or "",
-        lead.get("finance") or "",
-        "site visit" if lead.get("site_visit") == "yes" else "",
     ]
     return ", ".join(bit for bit in bits if bit)
 
 
+def recent_same_lead(lead):
+    phone = lead.get("phone") or ""
+    summary = summary_of(lead)
+    if not phone:
+        return None
+    for row in reversed(load_leads()[-8:]):
+        if row.get("phone") == phone and row.get("summary") == summary:
+            return row
+    return None
+
+
 def save_lead(lead, email):
+    existing = recent_same_lead(lead)
+    if existing:
+        return existing
     row = {
         "id": uuid.uuid4().hex[:12],
         **public_lead(lead),
@@ -252,13 +295,22 @@ def save_lead(lead, email):
     return row
 
 
+def save_from_voice(args, email):
+    lead = merge_lead(blank_lead(), args or {})
+    missing = missing_fields(lead)
+    if missing:
+        return {"saved": False, "missing": missing, "ask": QUESTIONS[missing[0]]}
+    saved = save_lead(lead, email or "voice")
+    return {"saved": True, "lead": {"id": saved.get("id"), "summary": saved.get("summary")}}
+
+
 def qualify(messages, email):
     if not latest_user(messages):
         return {
-            "reply": QUESTIONS["property_type"],
+            "reply": QUESTIONS["language"],
             "lead": public_lead(blank_lead()),
             "saved": None,
-            "missing": ["property_type"],
+            "missing": ["language"],
         }
     guessed = heuristic(messages)
     parsed = model_extract(messages)
@@ -273,8 +325,7 @@ def qualify(messages, email):
             "missing": missing,
         }
     saved = save_lead(lead, email)
-    name = saved.get("name") or "the customer"
-    reply = f"Lead saved for {name}. {saved.get('summary') or 'The requirement is complete.'}"
+    reply = f"Lead saved. {saved.get('summary') or 'The requirement is complete.'} We can reach them on {saved.get('phone')}."
     return {
         "reply": reply,
         "lead": public_lead(lead),

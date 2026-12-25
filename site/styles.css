@@ -364,10 +364,25 @@ tr.project .call-btn { position: absolute; right: 8px; top: 10px; }
   grid-template-columns: minmax(0, 1.4fr) minmax(240px, 0.8fr);
   gap: 16px;
 }
-.lead-chat {
+.lead-voice {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 12px 8px 20px;
+}
+.lead-voice.listening .voice-orb { animation: voice-breathe 1.6s ease-in-out infinite; }
+.lead-voice #lead-talk {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--pine);
+  color: var(--on-fill);
+  border-radius: 999px;
+  font: inherit;
+  padding: 10px 22px;
+  cursor: pointer;
 }
 .lead-book {
   min-height: 0;
