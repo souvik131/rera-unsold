@@ -323,6 +323,8 @@ def listing_from(data, existing=None):
     if not kind:
         raise ValueError("Say whether this is a resale, a rent, or land for sale.")
     title = clean_text(data.get("title") or existing.get("title") or data.get("building") or data.get("place"), 120)
+    if not title and kind == "land_sale":
+        title = "Land for sale"
     if not title:
         raise ValueError("Give the listing a name or a place.")
     amenities = data.get("amenities")
@@ -653,7 +655,10 @@ def parse_listing(text):
         parts = ((payload.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
         parsed = desk.parse_json_text("\n".join(part.get("text") or "" for part in parts))
         if isinstance(parsed, dict) and parsed.get("kind"):
-            draft.update({key: parsed.get(key, draft.get(key)) for key in parsed})
+            for key, value in parsed.items():
+                if value in (None, "", [], {}):
+                    continue
+                draft[key] = value
     except RuntimeError:
         pass
     draft["kind"] = clean_kind(draft.get("kind")) or draft.get("kind")
