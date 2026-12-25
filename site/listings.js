@@ -180,7 +180,7 @@ function openListing(id) {
   document.getElementById("home-modal-place").textContent = [row.place, row.landmark].filter(Boolean).join(" · ");
   const map = document.getElementById("home-modal-map");
   map.textContent = "";
-  map.hidden = row.lat == null;
+  map.hidden = true;
   document.getElementById("home-modal-pin").textContent = row.lat != null ? "Pinned from the listing." : "No pin yet.";
   document.getElementById("home-modal-body").innerHTML = listingFacts(row) + extrasHtml(row.id, row);
   modal.hidden = false;
