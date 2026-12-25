@@ -275,7 +275,7 @@ class VoiceSession:
         for call in tool_call.get("functionCalls") or []:
             name = call.get("name") or ""
             args = call.get("args") or {}
-            self.event({"type": "status", "text": agent.tool_status(name, args, {}) or "Looking that up."})
+            self.event({"type": "status", "text": "Looking that up."})
             try:
                 result = agent.call_tool(name, args, key)
             except Exception:
