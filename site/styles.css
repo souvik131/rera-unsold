@@ -414,6 +414,7 @@ tr.project .call-btn { position: absolute; right: 8px; top: 10px; }
   gap: 8px;
   margin: 0 0 12px;
 }
+.lead-form[hidden] { display: none; }
 .lead-form label { display: grid; gap: 4px; }
 .lead-form input, .lead-form select {
   font: inherit;
