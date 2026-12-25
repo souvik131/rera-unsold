@@ -454,8 +454,37 @@ def set_archived(lead_id, archived):
     raise ValueError("That lead is not on the desk.")
 
 
+INBOUND_DID = "8064277174"
+
+
+def clean_caller(value):
+    digits = re.sub(r"\D", "", str(value or ""))
+    if digits.startswith("91") and len(digits) >= 12:
+        digits = digits[2:]
+    if digits.startswith("0") and len(digits) == 11:
+        digits = digits[1:]
+    if len(digits) == 10:
+        return digits
+    return listings.clean_phone(value)
+
+
+def caller_from_args(args):
+    caller = clean_caller((args or {}).get("from_number"))
+    if caller and caller != INBOUND_DID:
+        return caller
+    return ""
+
+
 def save_from_voice(args, email):
-    lead = merge_lead(blank_lead(), args or {})
+    args = dict(args or {})
+    caller = caller_from_args(args)
+    lead = merge_lead(blank_lead(), args)
+    if caller:
+        lead["phone"] = caller
+    elif not lead.get("phone"):
+        spoken = clean_caller(args.get("phone"))
+        if spoken:
+            lead["phone"] = spoken
     missing = missing_fields(lead)
     if missing:
         return {"saved": False, "missing": missing, "ask": QUESTIONS[missing[0]]}
