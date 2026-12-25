@@ -94,11 +94,71 @@ function stopVoice(keepStatus) {
 
 function voiceError(error) {
   const code = error && error.code;
-  if (code === "microphone_denied") return "The microphone was not allowed.";
+  if (code === "microphone_denied") return "Allow the microphone for parramato.com, then tap Talk again.";
   if (code === "at_capacity") return "The voice desk is busy. Try again shortly.";
   if (code === "autoplay_blocked") return "The browser blocked the spoken reply. Tap Talk again.";
   if (code === "mint_failed") return "The voice desk could not start.";
   return (error && error.message) || "The voice desk could not continue.";
+}
+
+function microphoneMessage(error) {
+  const name = error && error.name;
+  if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+    return "No microphone was found on this device.";
+  }
+  if (name === "NotReadableError" || name === "TrackStartError") {
+    return "The microphone is busy. Close other apps using it, then tap Talk again.";
+  }
+  if (error && error.code === "microphone_missing") {
+    return "This browser cannot use the microphone.";
+  }
+  return "Allow the microphone for parramato.com, then tap Talk again.";
+}
+
+function spokenAudio() {
+  let node = document.getElementById("ask-voice-audio");
+  if (!node) {
+    node = document.createElement("audio");
+    node.id = "ask-voice-audio";
+    node.autoplay = true;
+    node.setAttribute("playsinline", "true");
+    node.playsInline = true;
+    node.style.display = "none";
+    document.body.appendChild(node);
+  }
+  return node;
+}
+
+function unlockSpokenAudio() {
+  spokenAudio();
+  const node = document.createElement("audio");
+  node.setAttribute("playsinline", "true");
+  node.playsInline = true;
+  node.muted = true;
+  node.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAAB9AAACABAAZGF0YQAAAAA=";
+  const play = node.play();
+  if (play && typeof play.catch === "function") play.catch(() => {});
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return;
+  if (!voice.audioCtx) voice.audioCtx = new AudioCtx();
+  if (voice.audioCtx.state === "suspended") voice.audioCtx.resume().catch(() => {});
+}
+
+function requestMicrophone() {
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+    const err = new Error("This browser cannot use the microphone.");
+    err.code = "microphone_missing";
+    return Promise.reject(err);
+  }
+  return navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    video: false,
+  });
+}
+
+function releaseMicrophone(stream) {
+  if (!stream) return;
+  stream.getTracks().forEach((track) => track.stop());
 }
 
 async function startVoice() {
@@ -110,10 +170,21 @@ async function startVoice() {
     voiceStatus("The voice library did not load.");
     return;
   }
+  unlockSpokenAudio();
+  const micReady = requestMicrophone();
   setTalkLabel("Starting", false);
   voiceStatus("Allow the microphone, then speak.");
+  let micStream = null;
+  try {
+    micStream = await micReady;
+  } catch (error) {
+    setTalkLabel("Talk", false);
+    voiceStatus(microphoneMessage(error));
+    return;
+  }
   const call = new BolnaWebCall({
     transcript: "final",
+    audioElement: spokenAudio(),
     getSession: async () => {
       const res = await fetch("/api/bolna-session", {
         method: "POST",
@@ -160,6 +231,8 @@ async function startVoice() {
     const text = voiceError(error);
     stopVoice(true);
     voiceStatus(text);
+  } finally {
+    releaseMicrophone(micStream);
   }
 }
 
