@@ -1358,11 +1358,13 @@ function rememberAsk() {
 
 function showDesk(which) {
   if (which !== "ask" && window.voiceLive && typeof stopVoice === "function") stopVoice();
-  if (which !== "leads" && window.leadVoiceLive && typeof stopLeadVoice === "function") stopLeadVoice();
+  if (which !== "qualify" && window.leadVoiceLive && typeof stopLeadVoice === "function") stopLeadVoice();
   document.body.dataset.desk = which;
   document.getElementById("tab-ask").setAttribute("aria-selected", which === "ask" ? "true" : "false");
+  document.getElementById("tab-qualify").setAttribute("aria-selected", which === "qualify" ? "true" : "false");
   document.getElementById("tab-leads").setAttribute("aria-selected", which === "leads" ? "true" : "false");
   document.getElementById("tab-inventory").setAttribute("aria-selected", which === "inventory" ? "true" : "false");
+  if (which === "leads" && typeof loadSavedLeads === "function") loadSavedLeads();
   if (which === "inventory") {
     pinTable();
     render();
@@ -1465,7 +1467,7 @@ function paintAsk() {
   const previous = log.scrollTop;
   const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 140;
   if (!askThread.length) {
-    log.innerHTML = `<div class="ask-empty"><h2>Ask about a customer</h2><p>Type what they want. Start with the property type: new flat, resale, rent, commercial, or land.</p></div>`;
+    log.innerHTML = `<div class="ask-empty"><h2>Search for a customer</h2><p>Type what they want. Start with the property type: new flat, resale, rent, commercial, or land.</p></div>`;
     return;
   }
   log.innerHTML = askThread.map((message, index) => {
@@ -1555,6 +1557,7 @@ async function readAsk(res, message) {
 }
 
 document.getElementById("tab-ask").addEventListener("click", () => showDesk("ask"));
+document.getElementById("tab-qualify").addEventListener("click", () => showDesk("qualify"));
 document.getElementById("tab-leads").addEventListener("click", () => showDesk("leads"));
 document.getElementById("tab-inventory").addEventListener("click", () => showDesk("inventory"));
 
@@ -1652,7 +1655,7 @@ document.getElementById("ask-form").addEventListener("submit", async (event) => 
     paintAsk();
   }
   send.disabled = false;
-  send.textContent = "Ask";
+  send.textContent = "Search";
 });
 
 (function startFreshAsk() {

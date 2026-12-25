@@ -130,8 +130,8 @@ body:not([data-desk="inventory"]) {
 }
 body:not([data-desk="inventory"]) .mast,
 body:not([data-desk="inventory"]) #inventory { display: none; }
-body[data-desk="inventory"] #ask,
-body[data-desk="leads"] #ask,
+body:not([data-desk="ask"]) #ask,
+body:not([data-desk="qualify"]) #qualify,
 body:not([data-desk="leads"]) #leads { display: none; }
 body:not([data-desk="inventory"]) .book-bar,
 body:not([data-desk="inventory"]) #book { display: none; }
@@ -356,15 +356,10 @@ tr.project .call-btn { position: absolute; right: 8px; top: 10px; }
 .ask-voice-status { min-height: 1.2em; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.35; text-align: center; }
 .ask-examples { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
 .ask-examples button { background: transparent; color: var(--ink); }
-#leads.ask { width: min(100%, 1100px); }
-.lead-layout {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(240px, 0.8fr);
-  gap: 16px;
-}
+#qualify.ask { width: min(100%, 760px); }
+#leads.ask { width: min(100%, 860px); }
 .lead-voice {
+  flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -385,12 +380,11 @@ tr.project .call-btn { position: absolute; right: 8px; top: 10px; }
   cursor: pointer;
 }
 .lead-book {
+  flex: 1;
   min-height: 0;
   overflow: auto;
-  border-left: 1px solid var(--line);
-  padding: 8px 0 16px 16px;
+  padding: 8px 0 16px;
 }
-.lead-book h2 { margin: 0 0 10px; font-size: 16px; }
 .lead-card, .lead-saved {
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -398,9 +392,16 @@ tr.project .call-btn { position: absolute; right: 8px; top: 10px; }
   padding: 10px 12px;
   margin: 0 0 8px;
 }
+.lead-saved {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+}
 .lead-card p, .lead-saved p { margin: 0 0 4px; }
 .lead-saved p:last-child, .lead-card p:last-child { margin: 0; }
 .lead-empty { color: var(--muted); margin: 0; }
+.lead-when { color: var(--muted); font-size: 12px; }
 .voice-stage {
   position: absolute;
   inset: 0;
@@ -896,8 +897,7 @@ td.late { font-weight: 600; }
   .ask-form { margin-left: -16px; margin-right: -16px; padding-left: 16px; padding-right: 16px; }
   .ask-composer { flex-direction: column; align-items: stretch; }
   .ask-actions button { flex: 1; }
-  .lead-layout { grid-template-columns: 1fr; }
-  .lead-book { border-left: 0; border-top: 1px solid var(--line); padding: 12px 0 0; max-height: 28vh; }
+  .desk-tabs { flex-wrap: wrap; }
   .book-head { flex-direction: column; }
   .listing-facts div { grid-template-columns: 1fr; }
   .contact-form, .geo-form { grid-template-columns: 1fr; }

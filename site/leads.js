@@ -6,7 +6,20 @@ const leadVoice = {
   saved: false,
 };
 let savedLeads = [];
-let currentLead = null;
+
+function leadPhone(lead) {
+  const digits = String((lead && lead.phone) || "").replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) return digits.slice(2);
+  return digits.length === 10 ? digits : "";
+}
+
+function leadCall(lead) {
+  const phone = leadPhone(lead);
+  if (phone) {
+    return `<a class="call-btn" href="tel:+91${escapeHtml(phone)}" title="Call" aria-label="Call customer">${phoneIcon(false)}</a>`;
+  }
+  return `<span class="call-btn muted" title="No number yet" aria-label="No number yet">${phoneIcon(true)}</span>`;
+}
 
 function leadFacts(lead) {
   if (!lead) return "";
@@ -19,14 +32,10 @@ function leadFacts(lead) {
     ["Budget", lead.budget],
     ["Phone", lead.phone],
   ].filter((row) => row[1]);
-  return rows.map((row) => `<p><strong>${escapeHtml(row[0])}</strong> ${escapeHtml(row[1])}</p>`).join("");
-}
-
-function paintLeadNow() {
-  const host = document.getElementById("lead-now");
-  if (!host) return;
-  const facts = leadFacts(currentLead);
-  host.innerHTML = facts ? `<div class="lead-card"><p><strong>This lead</strong></p>${facts}</div>` : "";
+  if (rows.length) {
+    return rows.map((row) => `<p><strong>${escapeHtml(row[0])}</strong> ${escapeHtml(row[1])}</p>`).join("");
+  }
+  return lead.summary ? `<p>${escapeHtml(lead.summary)}</p>` : "";
 }
 
 function paintLeadList() {
@@ -36,9 +45,10 @@ function paintLeadList() {
     host.innerHTML = `<p class="lead-empty">No saved leads yet.</p>`;
     return;
   }
-  host.innerHTML = savedLeads.slice().reverse().map((lead) => {
-    const title = lead.phone || lead.name || "Customer";
-    return `<div class="lead-saved"><p><strong>${escapeHtml(title)}</strong></p><p>${escapeHtml(lead.summary || "")}</p></div>`;
+  host.innerHTML = savedLeads.map((lead) => {
+    const title = leadPhone(lead) || lead.name || "Customer";
+    const when = lead.at ? `<p class="lead-when">${escapeHtml(lead.at.replace("T", " ").replace("+00:00", " UTC"))}</p>` : "";
+    return `<div class="lead-saved"><div>${`<p><strong>${escapeHtml(title)}</strong></p>`}${leadFacts(lead)}${when}</div>${leadCall(lead)}</div>`;
   }).join("");
 }
 
@@ -110,12 +120,10 @@ async function finishLeadFromSpeech() {
     });
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) return;
-    currentLead = payload.lead || currentLead;
-    paintLeadNow();
     if (payload.saved) {
       leadVoice.saved = true;
       await loadSavedLeads();
-      leadStatus("Lead saved.");
+      leadStatus("Lead saved. Open Leads to call the customer.");
     }
   } catch (err) {}
 }
@@ -142,9 +150,7 @@ async function startLeadVoice() {
   leadVoice.userText = "";
   leadVoice.assistantText = "";
   leadVoice.saved = false;
-  currentLead = null;
   paintLeadCaptions();
-  paintLeadNow();
   setLeadTalk(false);
   leadStatus("Allow the microphone, then speak.");
   if (!window.BolnaWebCall) {
@@ -216,4 +222,3 @@ const leadTalk = document.getElementById("lead-talk");
 if (leadTalk) leadTalk.addEventListener("click", () => startLeadVoice());
 
 loadSavedLeads();
-paintLeadNow();

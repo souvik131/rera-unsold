@@ -1,8 +1,9 @@
 """Customer lead qualification for the Parramato desk."""
 
 import json
-import os
 import re
+import sqlite3
+import threading
 import uuid
 from datetime import datetime, timezone
 
@@ -10,6 +11,8 @@ import desk
 import listings
 
 LEADS = desk.NOTES.parent / "leads.json"
+LEADS_DB = desk.NOTES.parent / "leads.db"
+LOCK = threading.Lock()
 LANGUAGES = {
     "assamese": "Assamese",
     "bengali": "Bengali",
@@ -35,7 +38,25 @@ QUESTIONS = {
 }
 
 
-def load_leads():
+def connect():
+    LEADS_DB.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(LEADS_DB)
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS leads (
+            id TEXT PRIMARY KEY,
+            phone TEXT,
+            summary TEXT,
+            at TEXT,
+            payload TEXT NOT NULL
+        )
+        """
+    )
+    return conn
+
+
+def json_leads():
     if not LEADS.exists():
         return []
     try:
@@ -46,11 +67,81 @@ def load_leads():
     return rows if isinstance(rows, list) else []
 
 
+def migrate_json(conn):
+    count = conn.execute("SELECT COUNT(*) FROM leads").fetchone()[0]
+    if count:
+        return
+    for row in json_leads():
+        if not isinstance(row, dict):
+            continue
+        lead_id = str(row.get("id") or uuid.uuid4().hex[:12])
+        stored = dict(row)
+        stored["id"] = lead_id
+        conn.execute(
+            "INSERT OR IGNORE INTO leads (id, phone, summary, at, payload) VALUES (?, ?, ?, ?, ?)",
+            (
+                lead_id,
+                str(stored.get("phone") or ""),
+                str(stored.get("summary") or ""),
+                str(stored.get("at") or ""),
+                json.dumps(stored, ensure_ascii=False),
+            ),
+        )
+    conn.commit()
+
+
+def row_lead(row):
+    try:
+        payload = json.loads(row["payload"])
+    except (TypeError, json.JSONDecodeError):
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    payload["id"] = row["id"]
+    if row["phone"] and not payload.get("phone"):
+        payload["phone"] = row["phone"]
+    if row["summary"] and not payload.get("summary"):
+        payload["summary"] = row["summary"]
+    if row["at"] and not payload.get("at"):
+        payload["at"] = row["at"]
+    return payload
+
+
+def load_leads():
+    with LOCK:
+        conn = connect()
+        try:
+            migrate_json(conn)
+            rows = conn.execute("SELECT id, phone, summary, at, payload FROM leads ORDER BY at ASC, rowid ASC").fetchall()
+        finally:
+            conn.close()
+    return [row_lead(row) for row in rows]
+
+
 def save_leads(rows):
-    LEADS.parent.mkdir(parents=True, exist_ok=True)
-    tmp = LEADS.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps({"leads": rows}, ensure_ascii=False, indent=2))
-    os.replace(tmp, LEADS)
+    with LOCK:
+        conn = connect()
+        try:
+            conn.execute("DELETE FROM leads")
+            for row in rows or []:
+                if not isinstance(row, dict):
+                    continue
+                lead_id = str(row.get("id") or uuid.uuid4().hex[:12])
+                stored = dict(row)
+                stored["id"] = lead_id
+                conn.execute(
+                    "INSERT INTO leads (id, phone, summary, at, payload) VALUES (?, ?, ?, ?, ?)",
+                    (
+                        lead_id,
+                        str(stored.get("phone") or ""),
+                        str(stored.get("summary") or ""),
+                        str(stored.get("at") or ""),
+                        json.dumps(stored, ensure_ascii=False),
+                    ),
+                )
+            conn.commit()
+        finally:
+            conn.close()
 
 
 def blank_lead():
@@ -289,9 +380,29 @@ def save_lead(lead, email):
         "by": email,
         "at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
     }
-    rows = load_leads()
-    rows.append(row)
-    save_leads(rows[-400:])
+    with LOCK:
+        conn = connect()
+        try:
+            migrate_json(conn)
+            conn.execute(
+                "INSERT INTO leads (id, phone, summary, at, payload) VALUES (?, ?, ?, ?, ?)",
+                (
+                    row["id"],
+                    str(row.get("phone") or ""),
+                    str(row.get("summary") or ""),
+                    str(row.get("at") or ""),
+                    json.dumps(row, ensure_ascii=False),
+                ),
+            )
+            extra = conn.execute("SELECT COUNT(*) FROM leads").fetchone()[0] - 400
+            if extra > 0:
+                conn.execute(
+                    "DELETE FROM leads WHERE id IN (SELECT id FROM leads ORDER BY at ASC, rowid ASC LIMIT ?)",
+                    (extra,),
+                )
+            conn.commit()
+        finally:
+            conn.close()
     return row
 
 

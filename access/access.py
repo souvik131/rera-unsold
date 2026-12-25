@@ -217,7 +217,7 @@ class Handler(BaseHTTPRequestHandler):
             if not self.caller():
                 self.send_json(401, {"error": "Sign in required."})
                 return
-            self.send_json(200, {"leads": leads.load_leads()})
+            self.send_json(200, {"leads": list(reversed(leads.load_leads()))})
             return
         if path.startswith("/api/media/"):
             if not self.require_user():
