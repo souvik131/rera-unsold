@@ -158,6 +158,8 @@ def merge_lead(base, extra):
         if key == "bhk":
             match = re.search(r"[1-9]", value)
             value = match.group(0) if match else ""
+        if key == "locality":
+            value = re.sub(r"^(near|around|in|at)\s+", "", value, flags=re.I).strip(" .")
         lead[key] = value[:80]
     return lead
 
