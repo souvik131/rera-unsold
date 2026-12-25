@@ -46,7 +46,7 @@ def prompt_for(mode):
     try:
         return path.read_text().strip()
     except OSError:
-        return "You are the Parramato voice assistant. Speak briefly."
+        return "You are the TrueHome voice assistant. Speak briefly."
 
 
 def live_tools():

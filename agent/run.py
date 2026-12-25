@@ -52,7 +52,7 @@ def agent_note():
     try:
         return AGENT.read_text().strip()
     except OSError:
-        return "You are the Parramato assistant for a broker in Guwahati."
+        return "You are the TrueHome assistant for a broker in Guwahati."
 
 
 def skill_files():

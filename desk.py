@@ -26,7 +26,7 @@ MODEL = "gemini-3.8-flash"
 KINDS = {"price", "brochure", "geo", "site", "floor", "vastu", "video", "photo", "contact"}
 TAGS = {"project", "flat", "builder"}
 
-SYSTEM = """You are the Parramato assistant for a broker in Guwahati.
+SYSTEM = """You are the TrueHome assistant for a broker in Guwahati.
 Read what the customer wants and answer that. Bedroom, budget, place, handover, size, and anything else they said come first.
 Recommend only projects returned by search_inventory. Those projects hand over within the next 3 months.
 Never invent a project, a price, a floor, or a facing.

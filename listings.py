@@ -528,7 +528,7 @@ def expand_maps_url(url):
     if "maps.app.goo.gl" not in text and "goo.gl/maps" not in text:
         return text
     try:
-        req = Request(text, method="GET", headers={"User-Agent": "Parramato/1.0"})
+        req = Request(text, method="GET", headers={"User-Agent": "TrueHome/1.0"})
         with urlopen(req, timeout=10) as res:
             return res.geturl() or text
     except OSError:
@@ -987,7 +987,7 @@ def import_whatsapp_zip(blob, email=""):
 
 
 def fetch_html(url):
-    req = Request(url, headers={"User-Agent": "Parramato/1.0"})
+    req = Request(url, headers={"User-Agent": "TrueHome/1.0"})
     with urlopen(req, timeout=20) as res:
         return res.read().decode("utf-8", errors="replace")
 
