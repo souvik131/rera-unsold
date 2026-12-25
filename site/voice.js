@@ -112,6 +112,9 @@ function microphoneMessage(error) {
   if (error && error.code === "microphone_missing") {
     return "This browser cannot use the microphone.";
   }
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent)) {
+    return "The iPhone did not open the microphone. Open Settings, tap Chrome, turn Microphone on, then reload this page and tap Talk.";
+  }
   return "Allow the microphone for parramato.com, then tap Talk again.";
 }
 
@@ -150,10 +153,7 @@ function requestMicrophone() {
     err.code = "microphone_missing";
     return Promise.reject(err);
   }
-  return navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    video: false,
-  });
+  return navigator.mediaDevices.getUserMedia({ audio: true, video: false });
 }
 
 function releaseMicrophone(stream) {
@@ -166,12 +166,12 @@ async function startVoice() {
     stopVoice();
     return;
   }
+  const micReady = requestMicrophone();
   if (!window.BolnaWebCall) {
+    micReady.then(releaseMicrophone).catch(() => {});
     voiceStatus("The voice library did not load.");
     return;
   }
-  unlockSpokenAudio();
-  const micReady = requestMicrophone();
   setTalkLabel("Starting", false);
   voiceStatus("Allow the microphone, then speak.");
   let micStream = null;
@@ -182,6 +182,7 @@ async function startVoice() {
     voiceStatus(microphoneMessage(error));
     return;
   }
+  unlockSpokenAudio();
   const call = new BolnaWebCall({
     transcript: "final",
     audioElement: spokenAudio(),
