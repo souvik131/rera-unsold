@@ -118,7 +118,7 @@ async function setLeadArchived(id, archived) {
     alert(payload.error || (archived ? "The lead could not be archived." : "The lead could not be unarchived."));
     return;
   }
-  if (archived) leadView = "archived";
+  leadView = archived ? "archived" : "active";
   await loadSavedLeads();
 }
 
