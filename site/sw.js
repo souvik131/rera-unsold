@@ -1,5 +1,5 @@
-const CACHE = "parramato-shell-v1";
-const SHELL = ["/", "/styles.css", "/theme.js", "/logo.png", "/favicon.png", "/manifest.json"];
+const CACHE = "parramato-shell-v2";
+const SHELL = ["/", "/styles.css", "/theme.js", "/logo.svg", "/logo.png", "/favicon.png", "/manifest.json"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
